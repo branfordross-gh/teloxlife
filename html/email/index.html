@@ -1,0 +1,1536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>TeloXLife Webmail</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #0B1220;
+            --bg-secondary: #0f172a;
+            --bg-tertiary: #1e293b;
+            --bg-glass: rgba(30, 41, 59, 0.45);
+            --bg-glass-active: rgba(212, 175, 55, 0.1);
+            --border-light: rgba(255, 255, 255, 0.08);
+            --border-gold: rgba(212, 175, 55, 0.3);
+            --accent-gold: #D4AF37;
+            --accent-gold-hover: #F3E5AB;
+            --text-primary: #F8FAFC;
+            --text-secondary: #94A3B8;
+            --text-muted: #64748B;
+            --error: #EF4444;
+            --success: #10B981;
+            --transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            height: 100vh;
+            height: -webkit-fill-available;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* Utilities */
+        .glass {
+            background: var(--bg-glass);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--border-light);
+        }
+
+        /* Auth Screen */
+        #auth-screen {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            max-width: 420px;
+            padding: 2.5rem 2rem;
+            border-radius: 16px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+            margin: 1rem;
+            text-align: center;
+            z-index: 10;
+        }
+
+        .brand-logo-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0.75rem;
+            margin-bottom: 2rem;
+        }
+
+        .brand-logo {
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            border: 2px solid var(--accent-gold);
+            object-fit: cover;
+        }
+
+        .brand-name {
+            font-size: 1.5rem;
+            font-weight: 700;
+            letter-spacing: 1px;
+            background: linear-gradient(135deg, #FFF, var(--accent-gold));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .auth-title {
+            font-size: 1.1rem;
+            color: var(--text-secondary);
+            margin-bottom: 2rem;
+        }
+
+        .form-group {
+            margin-bottom: 1.25rem;
+            text-align: left;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+        }
+
+        .form-input {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--border-light);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 0.95rem;
+            transition: var(--transition);
+        }
+
+        .form-input:focus {
+            outline: none;
+            border-color: var(--accent-gold);
+            box-shadow: 0 0 8px rgba(212, 175, 55, 0.2);
+        }
+
+        .btn {
+            width: 100%;
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .btn-gold {
+            background: linear-gradient(135deg, var(--accent-gold), #B59023);
+            color: #000;
+        }
+
+        .btn-gold:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(212, 175, 55, 0.3);
+        }
+
+        .btn-gold:active {
+            transform: translateY(0);
+        }
+
+        /* App Layout */
+        #app-screen {
+            display: none;
+            width: 100%;
+            height: 100%;
+            grid-template-columns: 280px 380px 1fr;
+            background-color: var(--bg-primary);
+        }
+
+        .sidebar-overlay {
+            display: none;
+        }
+
+        /* Sidebar folders */
+        .sidebar {
+            background-color: var(--bg-secondary);
+            border-right: 1px solid var(--border-light);
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .sidebar-header {
+            padding: 1.5rem;
+            border-bottom: 1px solid var(--border-light);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .btn-compose {
+            margin: 1.25rem 1.5rem 0.75rem;
+            background: linear-gradient(135deg, var(--accent-gold), #B59023);
+            color: #000;
+            font-weight: 600;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            border: none;
+            cursor: pointer;
+            padding: 0.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            transition: var(--transition);
+        }
+
+        .btn-compose:hover {
+            opacity: 0.9;
+        }
+
+        .folder-list {
+            list-style: none;
+            padding: 0.75rem;
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .folder-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.75rem 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            color: var(--text-secondary);
+            font-weight: 500;
+            font-size: 0.9rem;
+            margin-bottom: 0.25rem;
+            transition: var(--transition);
+        }
+
+        .folder-item:hover {
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--text-primary);
+        }
+
+        .folder-item.active {
+            background: var(--bg-glass-active);
+            color: var(--accent-gold);
+            border-left: 3px solid var(--accent-gold);
+            border-top-left-radius: 2px;
+            border-bottom-left-radius: 2px;
+        }
+
+        .folder-name {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .folder-badge {
+            background: var(--accent-gold);
+            color: #000;
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .sidebar-footer {
+            padding: 1rem 1.5rem;
+            border-top: 1px solid var(--border-light);
+            background: rgba(0, 0, 0, 0.2);
+            font-size: 0.8rem;
+        }
+
+        .user-info {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .user-email {
+            font-weight: 600;
+            color: var(--text-primary);
+            word-break: break-all;
+        }
+
+        .quota-info {
+            color: var(--text-muted);
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 0.25rem;
+        }
+
+        .quota-bar {
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .quota-progress {
+            height: 100%;
+            background: var(--accent-gold);
+            width: 0%;
+        }
+
+        /* Message List Pane */
+        .list-pane {
+            border-right: 1px solid var(--border-light);
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            overflow: hidden;
+            background: var(--bg-primary);
+        }
+
+        .pane-header {
+            padding: 1.25rem;
+            border-bottom: 1px solid var(--border-light);
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .search-container {
+            position: relative;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 0.6rem 1rem 0.6rem 2.5rem;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-light);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 0.85rem;
+        }
+
+        .search-icon {
+            position: absolute;
+            left: 0.85rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+        }
+
+        .list-title-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .list-title {
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+
+        .btn-refresh {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            cursor: pointer;
+            padding: 0.25rem;
+            border-radius: 4px;
+            transition: var(--transition);
+        }
+
+        .btn-refresh:hover {
+            color: var(--accent-gold);
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .message-list {
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .message-item {
+            padding: 1.25rem;
+            border-bottom: 1px solid var(--border-light);
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+            position: relative;
+        }
+
+        .message-item:hover {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        .message-item.active {
+            background: rgba(212, 175, 55, 0.05);
+            border-left: 3px solid var(--accent-gold);
+        }
+
+        .message-item.unread {
+            font-weight: 600;
+        }
+
+        .message-item.unread .msg-subject {
+            color: var(--text-primary);
+        }
+
+        .msg-top-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .msg-sender {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            text-overflow: ellipsis;
+            overflow: hidden;
+            white-space: nowrap;
+        }
+
+        .message-item.unread .msg-sender {
+            color: var(--accent-gold);
+        }
+
+        .msg-date {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
+        .msg-subject {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            text-overflow: ellipsis;
+            overflow: hidden;
+            white-space: nowrap;
+        }
+
+        .msg-snippet {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-overflow: ellipsis;
+            overflow: hidden;
+            white-space: nowrap;
+        }
+
+        .unread-dot {
+            width: 8px;
+            height: 8px;
+            background: var(--accent-gold);
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 6px;
+        }
+
+        .flag-star {
+            color: var(--accent-gold);
+            font-size: 0.95rem;
+        }
+
+        /* Detail Pane */
+        .detail-pane {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            overflow: hidden;
+            background: var(--bg-secondary);
+        }
+
+        .detail-placeholder {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: var(--text-muted);
+            gap: 1rem;
+        }
+
+        .detail-container {
+            display: none;
+            flex-direction: column;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .detail-toolbar {
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border-light);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--bg-primary);
+        }
+
+        .toolbar-group {
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+        }
+
+        .btn-tool {
+            background: none;
+            border: 1px solid var(--border-light);
+            color: var(--text-secondary);
+            padding: 0.5rem;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: var(--transition);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .btn-tool:hover {
+            color: var(--accent-gold);
+            border-color: var(--accent-gold);
+            background: rgba(212, 175, 55, 0.05);
+        }
+
+        .btn-tool.danger:hover {
+            color: var(--error);
+            border-color: var(--error);
+            background: rgba(239, 68, 68, 0.05);
+        }
+
+        .detail-header-card {
+            padding: 1.5rem;
+            border-bottom: 1px solid var(--border-light);
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            background: var(--bg-secondary);
+        }
+
+        .detail-subject {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .detail-meta-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 1rem;
+        }
+
+        .detail-participants {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+
+        .detail-from {
+            font-weight: 600;
+            color: var(--accent-gold);
+            font-size: 0.95rem;
+        }
+
+        .detail-to {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .detail-date {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-align: right;
+        }
+
+        .detail-body-wrapper {
+            flex: 1;
+            padding: 1.5rem;
+            overflow-y: auto;
+            background: var(--bg-secondary);
+        }
+
+        .detail-body {
+            font-size: 0.95rem;
+            line-height: 1.6;
+            color: var(--text-primary);
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        /* Modal Overlays */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(8px);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+            padding: 1rem;
+        }
+
+        .modal {
+            width: 100%;
+            max-width: 600px;
+            border-radius: 12px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+            display: flex;
+            flex-direction: column;
+            max-height: 90vh;
+            overflow: hidden;
+        }
+
+        .modal-header {
+            padding: 1.25rem 1.5rem;
+            border-bottom: 1px solid var(--border-light);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .modal-title {
+            font-weight: 600;
+            color: var(--accent-gold);
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 1.5rem;
+            cursor: pointer;
+            line-height: 1;
+        }
+
+        .modal-body {
+            padding: 1.5rem;
+            overflow-y: auto;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .modal-footer {
+            padding: 1rem 1.5rem;
+            border-top: 1px solid var(--border-light);
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.75rem;
+            background: rgba(0, 0, 0, 0.1);
+        }
+
+        .btn-secondary {
+            background: transparent;
+            border: 1px solid var(--border-light);
+            color: var(--text-secondary);
+        }
+
+        .btn-secondary:hover {
+            border-color: var(--text-primary);
+            color: var(--text-primary);
+        }
+
+        /* Mobile Header & Hamburger */
+        .mobile-header {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid var(--border-light);
+            background: var(--bg-secondary);
+        }
+
+        .btn-menu {
+            background: none;
+            border: none;
+            color: var(--text-primary);
+            font-size: 1.5rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+        }
+
+        /* Toast Notifications */
+        .toast-container {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .toast {
+            padding: 0.75rem 1.25rem;
+            border-radius: 8px;
+            color: white;
+            font-size: 0.85rem;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            animation: slideIn 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .toast-success {
+            background: var(--success);
+        }
+
+        .toast-error {
+            background: var(--error);
+        }
+
+        /* Pagination */
+        .pagination-container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem 1.25rem;
+            border-top: 1px solid var(--border-light);
+            background: var(--bg-primary);
+        }
+
+        .btn-page {
+            background: none;
+            border: 1px solid var(--border-light);
+            color: var(--text-secondary);
+            padding: 0.4rem 0.8rem;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .btn-page:hover:not(:disabled) {
+            border-color: var(--accent-gold);
+            color: var(--accent-gold);
+        }
+
+        .btn-page:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .page-info {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        @keyframes slideIn {
+            from { transform: translateY(1rem); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        /* Mobile Adjustments */
+        @media (max-width: 1024px) {
+            #app-screen {
+                grid-template-columns: 260px 1fr;
+            }
+            .detail-pane {
+                display: none;
+            }
+            .detail-pane.mobile-active {
+                display: flex;
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                z-index: 50;
+            }
+        }
+
+        @media (max-width: 768px) {
+            #app-screen {
+                grid-template-columns: 1fr;
+            }
+            .sidebar {
+                display: none;
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 280px;
+                bottom: 0;
+                z-index: 60;
+            }
+            .sidebar.mobile-active {
+                display: flex;
+                box-shadow: 10px 0 30px rgba(0, 0, 0, 0.5);
+            }
+            .sidebar-overlay {
+                display: none;
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                background: rgba(0, 0, 0, 0.5);
+                z-index: 55;
+            }
+            .sidebar-overlay.active {
+                display: block;
+            }
+            .mobile-header {
+                display: flex;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Toast Notifications container -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Auth Screen -->
+    <div id="auth-screen" class="glass">
+        <div class="brand-logo-container">
+            <img src="/static/logo.jpg" alt="TeloxLife Logo" class="brand-logo" onerror="this.src='https://placehold.co/100x100/1e293b/d4af37?text=T'">
+            <span class="brand-name">TeloXLife</span>
+        </div>
+        <h2 class="auth-title">Webmail Gateway</h2>
+        <form id="login-form">
+            <div class="form-group">
+                <label for="login-email">Email Address</label>
+                <input type="email" id="login-email" class="form-input" required placeholder="name@teloxlife.com">
+            </div>
+            <div class="form-group">
+                <label for="login-password">Password</label>
+                <input type="password" id="login-password" class="form-input" required placeholder="••••••••">
+            </div>
+            <button type="submit" class="btn btn-gold" style="margin-top: 1rem;">
+                Sign In
+            </button>
+        </form>
+    </div>
+
+    <!-- App Screen -->
+    <div id="app-screen">
+        
+        <!-- Sidebar Drawer Overlay (for mobile) -->
+        <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+        <!-- Sidebar Panel -->
+        <div id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <div class="brand-logo-container" style="margin-bottom: 0;">
+                    <img src="/static/logo.jpg" alt="TeloxLife Logo" class="brand-logo" style="width: 32px; height: 32px;" onerror="this.src='https://placehold.co/100x100/1e293b/d4af37?text=T'">
+                    <span class="brand-name" style="font-size: 1.15rem;">TeloXMail</span>
+                </div>
+            </div>
+            
+            <button class="btn-compose" onclick="openComposeModal()">
+                ✏️ Compose
+            </button>
+
+            <ul class="folder-list">
+                <li class="folder-item active" data-folder="INBOX" onclick="switchFolder('INBOX')">
+                    <span class="folder-name">📥 Inbox</span>
+                    <span class="folder-badge" id="badge-INBOX" style="display: none;">0</span>
+                </li>
+                <li class="folder-item" data-folder="SENT" onclick="switchFolder('SENT')">
+                    <span class="folder-name">📤 Sent</span>
+                    <span class="folder-badge" id="badge-SENT" style="display: none;">0</span>
+                </li>
+                <li class="folder-item" data-folder="DRAFTS" onclick="switchFolder('DRAFTS')">
+                    <span class="folder-name">📝 Drafts</span>
+                    <span class="folder-badge" id="badge-DRAFTS" style="display: none;">0</span>
+                </li>
+                <li class="folder-item" data-folder="JUNK" onclick="switchFolder('JUNK')">
+                    <span class="folder-name">⚠️ Spam</span>
+                    <span class="folder-badge" id="badge-JUNK" style="display: none;">0</span>
+                </li>
+                <li class="folder-item" data-folder="TRASH" onclick="switchFolder('TRASH')">
+                    <span class="folder-name">🗑️ Trash</span>
+                    <span class="folder-badge" id="badge-TRASH" style="display: none;">0</span>
+                </li>
+            </ul>
+
+            <div class="sidebar-footer">
+                <div class="user-info">
+                    <span class="user-email" id="sidebar-email">user@teloxlife.com</span>
+                </div>
+                <div style="margin-bottom: 0.75rem;">
+                    <div class="quota-info">
+                        <span>Mailbox Quota</span>
+                        <span id="quota-text">0 / 0 MB</span>
+                    </div>
+                    <div class="quota-bar">
+                        <div class="quota-progress" id="quota-progress"></div>
+                    </div>
+                </div>
+                <button class="btn btn-secondary" onclick="logout()" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">
+                    🚪 Log Out
+                </button>
+            </div>
+        </div>
+
+        <!-- Message List Panel -->
+        <div class="list-pane">
+            <div class="mobile-header">
+                <button class="btn-menu" onclick="toggleMobileSidebar()">☰</button>
+                <span class="brand-name" style="font-size: 1.1rem;">TeloXMail</span>
+                <div style="width: 24px;"></div> <!-- balance spacer -->
+            </div>
+            
+            <div class="pane-header">
+                <div class="list-title-row">
+                    <h2 class="list-title" id="folder-title">Inbox</h2>
+                    <button class="btn-refresh" onclick="refreshMessages()" title="Refresh">
+                        🔄
+                    </button>
+                </div>
+                <div class="search-container">
+                    <input type="text" id="search-input" class="search-input" placeholder="Search emails...">
+                    <span class="search-icon">🔍</span>
+                </div>
+            </div>
+
+            <!-- List content -->
+            <div class="message-list" id="message-list-content">
+                <!-- Message items go here -->
+            </div>
+
+            <!-- Pagination footer -->
+            <div class="pagination-container">
+                <button class="btn-page" id="btn-prev-page" onclick="prevPage()">◀ Prev</button>
+                <span class="page-info" id="page-info">Page 1 of 1</span>
+                <button class="btn-page" id="btn-next-page" onclick="nextPage()">Next ▶</button>
+            </div>
+        </div>
+
+        <!-- Detail Panel -->
+        <div id="detail-pane" class="detail-pane">
+            
+            <!-- Default / Empty State -->
+            <div id="detail-placeholder" class="detail-placeholder">
+                <div style="font-size: 3rem;">📬</div>
+                <span>Select an email to read</span>
+            </div>
+
+            <!-- Loaded Message Container -->
+            <div id="detail-container" class="detail-container">
+                <div class="detail-toolbar">
+                    <div class="toolbar-group">
+                        <button class="btn-tool" onclick="closeDetailMobile()" id="detail-back-btn" style="display: none;" title="Back">
+                            ◀ Back
+                        </button>
+                        <button class="btn-tool" onclick="replyCurrent()" title="Reply">
+                            ↩️ Reply
+                        </button>
+                        <button class="btn-tool" onclick="forwardCurrent()" title="Forward">
+                            ➡️ Forward
+                        </button>
+                    </div>
+                    <div class="toolbar-group">
+                        <button class="btn-tool" onclick="toggleReadCurrent()" id="btn-read-toggle" title="Mark Unread">
+                            ✉️ Unread
+                        </button>
+                        <button class="btn-tool" onclick="toggleFlagCurrent()" id="btn-flag-toggle" title="Flag/Star">
+                            ⭐ Star
+                        </button>
+                        <button class="btn-tool danger" onclick="deleteCurrent()" title="Delete">
+                            🗑️ Delete
+                        </button>
+                    </div>
+                </div>
+
+                <div class="detail-header-card">
+                    <h1 class="detail-subject" id="detail-subject">Email Subject Title</h1>
+                    <div class="detail-meta-row">
+                        <div class="detail-participants">
+                            <span class="detail-from" id="detail-from">sender@domain.com</span>
+                            <span class="detail-to" id="detail-to">To: recipient@teloxlife.com</span>
+                        </div>
+                        <span class="detail-date" id="detail-date">Jul 9, 2026, 11:32 AM</span>
+                    </div>
+                </div>
+
+                <div class="detail-body-wrapper">
+                    <div class="detail-body" id="detail-body">
+                        <!-- Message body content -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Compose Modal -->
+    <div id="compose-modal" class="modal-overlay">
+        <div class="modal glass">
+            <div class="modal-header">
+                <h3 class="modal-title" id="compose-modal-title">New Message</h3>
+                <button class="modal-close" onclick="closeComposeModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="compose-to">To</label>
+                    <input type="text" id="compose-to" class="form-input" placeholder="recipients separated by comma">
+                </div>
+                <div class="form-group">
+                    <label for="compose-cc">CC</label>
+                    <input type="text" id="compose-cc" class="form-input" placeholder="cc addresses">
+                </div>
+                <div class="form-group">
+                    <label for="compose-subject">Subject</label>
+                    <input type="text" id="compose-subject" class="form-input" placeholder="Enter subject line">
+                </div>
+                <div class="form-group" style="flex: 1; display: flex; flex-direction: column;">
+                    <label for="compose-body">Message</label>
+                    <textarea id="compose-body" class="form-input" style="flex: 1; min-height: 250px; resize: none; font-family: inherit; font-size: 0.9rem;" placeholder="Type your email body here..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeComposeModal()">Cancel</button>
+                <button id="btn-send-mail" class="btn btn-gold" onclick="sendComposeMail()">Send</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Core state management
+        const state = {
+            token: localStorage.getItem('teloxmail_token'),
+            emailAccount: null,
+            currentFolder: 'INBOX',
+            messages: [],
+            selectedMessage: null,
+            currentPage: 1,
+            pageSize: 30,
+            totalPages: 1,
+            searchQuery: '',
+            sidebarActive: false
+        };
+
+        // DOM elements
+        const authScreen = document.getElementById('auth-screen');
+        const appScreen = document.getElementById('app-screen');
+        const loginForm = document.getElementById('login-form');
+        const msgListContent = document.getElementById('message-list-content');
+        const folderTitle = document.getElementById('folder-title');
+        const pageInfo = document.getElementById('page-info');
+        const btnPrevPage = document.getElementById('btn-prev-page');
+        const btnNextPage = document.getElementById('btn-next-page');
+        const searchInput = document.getElementById('search-input');
+        const sidebarEmail = document.getElementById('sidebar-email');
+        const quotaText = document.getElementById('quota-text');
+        const quotaProgress = document.getElementById('quota-progress');
+        
+        const detailPane = document.getElementById('detail-pane');
+        const detailPlaceholder = document.getElementById('detail-placeholder');
+        const detailContainer = document.getElementById('detail-container');
+        const detailSubject = document.getElementById('detail-subject');
+        const detailFrom = document.getElementById('detail-from');
+        const detailTo = document.getElementById('detail-to');
+        const detailDate = document.getElementById('detail-date');
+        const detailBody = document.getElementById('detail-body');
+        const btnReadToggle = document.getElementById('btn-read-toggle');
+        const btnFlagToggle = document.getElementById('btn-flag-toggle');
+        
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+        const composeModal = document.getElementById('compose-modal');
+
+        // Check if back button is needed for mobile detail view
+        function checkMobileBackBtn() {
+            const backBtn = document.getElementById('detail-back-btn');
+            if (window.innerWidth <= 1024) {
+                backBtn.style.display = 'inline-flex';
+            } else {
+                backBtn.style.display = 'none';
+            }
+        }
+        window.addEventListener('resize', checkMobileBackBtn);
+
+        // Toast Helper
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `toast toast-${type}`;
+            toast.innerHTML = `<span>${type === 'success' ? '✓' : '✗'}</span> ${message}`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(1rem)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // HTTP API requests helper
+        async function apiCall(endpoint, method = 'GET', body = null) {
+            const headers = {
+                'Content-Type': 'application/json'
+            };
+            if (state.token) {
+                headers['Authorization'] = `Bearer ${state.token}`;
+            }
+            
+            const config = { method, headers };
+            if (body) {
+                config.body = JSON.stringify(body);
+            }
+            
+            try {
+                const res = await fetch(endpoint, config);
+                if (res.status === 401) {
+                    logout();
+                    throw new Error('Authentication expired. Please log in again.');
+                }
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    throw new Error(data.detail || 'Network error occurred');
+                }
+                return await res.json();
+            } catch (e) {
+                showToast(e.message, 'error');
+                throw e;
+            }
+        }
+
+        // Initialize state & authenticate
+        async function init() {
+            checkMobileBackBtn();
+            if (state.token) {
+                try {
+                    await fetchAccountDetails();
+                    authScreen.style.display = 'none';
+                    appScreen.style.display = 'grid';
+                    await loadFolders();
+                    await switchFolder('INBOX');
+                } catch (e) {
+                    logout();
+                }
+            } else {
+                authScreen.style.display = 'flex';
+                appScreen.style.display = 'none';
+            }
+        }
+
+        // Fetch user account info
+        async function fetchAccountDetails() {
+            const acc = await apiCall('/api/email/account');
+            state.emailAccount = acc;
+            sidebarEmail.textContent = acc.email_address;
+            
+            const used = acc.used_mb || 0;
+            const quota = acc.quota_mb || 500;
+            quotaText.textContent = `${used} / ${quota} MB`;
+            quotaProgress.style.width = `${Math.min((used / quota) * 100, 100)}%`;
+        }
+
+        // Load folder badges counts
+        async function loadFolders() {
+            try {
+                const folders = await apiCall('/api/webmail/folders');
+                folders.forEach(f => {
+                    const badge = document.getElementById(`badge-${f.name}`);
+                    if (badge) {
+                        badge.textContent = f.unread;
+                        badge.style.display = f.unread > 0 ? 'inline-flex' : 'none';
+                    }
+                });
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        // Login Submit handler
+        loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value;
+            const password = document.getElementById('login-password').value;
+            
+            try {
+                const res = await apiCall('/api/webmail/login', 'POST', { identifier: email, password });
+                state.token = res.access_token;
+                localStorage.setItem('teloxmail_token', state.token);
+                showToast('Successfully signed in.');
+                await init();
+            } catch (err) {
+                // error is already handled and toasted by apiCall
+            }
+        });
+
+        // Logout
+        function logout() {
+            state.token = null;
+            state.emailAccount = null;
+            localStorage.removeItem('teloxmail_token');
+            authScreen.style.display = 'flex';
+            appScreen.style.display = 'none';
+            closeDetailMobile();
+            closeMobileSidebar();
+        }
+
+        // Switch folders
+        async function switchFolder(folder) {
+            state.currentFolder = folder;
+            state.currentPage = 1;
+            state.selectedMessage = null;
+            
+            // UI Folder active class toggle
+            document.querySelectorAll('.folder-item').forEach(item => {
+                item.classList.toggle('active', item.getAttribute('data-folder') === folder);
+            });
+            
+            folderTitle.textContent = folder.charAt(0).toUpperCase() + folder.slice(1).toLowerCase();
+            closeDetailMobile();
+            closeMobileSidebar();
+            await loadMessages();
+        }
+
+        // Load messages with params
+        async function loadMessages() {
+            msgListContent.innerHTML = `<div style="padding: 2rem; text-align: center; color: var(--text-secondary);">Loading messages...</div>`;
+            
+            const params = new URLSearchParams({
+                folder: state.currentFolder,
+                page: state.currentPage,
+                page_size: state.pageSize
+            });
+            
+            if (state.searchQuery) {
+                params.append('search', state.searchQuery);
+            }
+            
+            try {
+                const res = await apiCall(`/api/webmail/messages?${params.toString()}`);
+                state.messages = res.messages;
+                
+                // Calculate pages
+                state.totalPages = Math.ceil(res.total / state.pageSize) || 1;
+                updatePaginationControls();
+                renderMessageList();
+            } catch (e) {
+                msgListContent.innerHTML = `<div style="padding: 2rem; text-align: center; color: var(--error);">Failed to load emails</div>`;
+            }
+        }
+
+        // Render message list cards
+        function renderMessageList() {
+            if (state.messages.length === 0) {
+                msgListContent.innerHTML = `<div style="padding: 2rem; text-align: center; color: var(--text-muted);">No messages in this folder</div>`;
+                return;
+            }
+
+            msgListContent.innerHTML = '';
+            state.messages.forEach(msg => {
+                const div = document.createElement('div');
+                div.className = `message-item ${!msg.is_read ? 'unread' : ''} ${state.selectedMessage && state.selectedMessage.id === msg.id ? 'active' : ''}`;
+                div.onclick = () => selectMessage(msg);
+                
+                const date = formatDate(msg.received_at || msg.sent_at);
+                const isStarred = msg.is_flagged ? '<span class="flag-star">★</span>' : '';
+                const hasUnreadDot = !msg.is_read ? '<span class="unread-dot"></span>' : '';
+                
+                // Truncated snippet
+                const snippet = msg.body_text ? msg.body_text.slice(0, 70) + (msg.body_text.length > 70 ? '...' : '') : '(No body)';
+
+                div.innerHTML = `
+                    <div class="msg-top-row">
+                        <span class="msg-sender">${hasUnreadDot}${escapeHTML(msg.from_address)}</span>
+                        <span class="msg-date">${date}</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+                        <span class="msg-subject">${escapeHTML(msg.subject || '(No Subject)')}</span>
+                        ${isStarred}
+                    </div>
+                    <span class="msg-snippet">${escapeHTML(snippet)}</span>
+                `;
+                msgListContent.appendChild(div);
+            });
+        }
+
+        // Helper to format date
+        function formatDate(dateString) {
+            if (!dateString) return '';
+            const d = new Date(dateString);
+            const today = new Date();
+            
+            if (d.toDateString() === today.toDateString()) {
+                return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            }
+            return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+        }
+
+        // Helper to escape HTML
+        function escapeHTML(str) {
+            if (!str) return '';
+            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        // Select a message
+        async function selectMessage(msg) {
+            state.selectedMessage = msg;
+            
+            // Mark active class in list
+            renderMessageList();
+            
+            // Load full message content
+            detailPlaceholder.style.display = 'none';
+            detailContainer.style.display = 'flex';
+            
+            if (window.innerWidth <= 1024) {
+                detailPane.classList.add('mobile-active');
+            }
+            
+            detailSubject.textContent = msg.subject || '(No Subject)';
+            detailFrom.textContent = msg.from_address;
+            detailTo.textContent = `To: ${msg.to_addresses ? JSON.parse(msg.to_addresses).join(', ') : ''}`;
+            detailDate.textContent = new Date(msg.received_at || msg.sent_at).toLocaleString();
+            
+            // Get full message body
+            detailBody.innerHTML = 'Loading body...';
+            try {
+                const fullMsg = await apiCall(`/api/webmail/messages/${msg.id}`);
+                
+                // Prefer HTML body if available, otherwise text
+                if (fullMsg.body_html) {
+                    detailBody.innerHTML = fullMsg.body_html;
+                } else {
+                    detailBody.textContent = fullMsg.body_text || '';
+                }
+                
+                // Update detail buttons
+                btnReadToggle.textContent = fullMsg.is_read ? '✉️ Unread' : '📖 Read';
+                btnFlagToggle.innerHTML = fullMsg.is_flagged ? '⭐ Unstar' : '☆ Star';
+                
+                // Auto mark as read if currently unread
+                if (!msg.is_read) {
+                    await apiCall(`/api/webmail/messages/${msg.id}/read`, 'PATCH', { is_read: true });
+                    msg.is_read = true;
+                    await loadFolders();
+                    renderMessageList();
+                }
+            } catch (e) {
+                detailBody.textContent = 'Error loading message body.';
+            }
+        }
+
+        // Refresh folder list
+        async function refreshMessages() {
+            await loadFolders();
+            await loadMessages();
+            showToast('Refreshed mailbox.');
+        }
+
+        // Pagination controls
+        function updatePaginationControls() {
+            pageInfo.textContent = `Page ${state.currentPage} of ${state.totalPages}`;
+            btnPrevPage.disabled = state.currentPage <= 1;
+            btnNextPage.disabled = state.currentPage >= state.totalPages;
+        }
+
+        function prevPage() {
+            if (state.currentPage > 1) {
+                state.currentPage--;
+                loadMessages();
+            }
+        }
+
+        function nextPage() {
+            if (state.currentPage < state.totalPages) {
+                state.currentPage++;
+                loadMessages();
+            }
+        }
+
+        // Search event listener (debounced)
+        let searchTimeout;
+        searchInput.addEventListener('input', (e) => {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                state.searchQuery = e.target.value;
+                state.currentPage = 1;
+                loadMessages();
+            }, 400);
+        });
+
+        // Detail view actions
+        async function toggleReadCurrent() {
+            if (!state.selectedMessage) return;
+            const newReadState = !state.selectedMessage.is_read;
+            try {
+                await apiCall(`/api/webmail/messages/${state.selectedMessage.id}/read`, 'PATCH', { is_read: newReadState });
+                state.selectedMessage.is_read = newReadState;
+                btnReadToggle.textContent = newReadState ? '✉️ Unread' : '📖 Read';
+                showToast(`Marked as ${newReadState ? 'read' : 'unread'}.`);
+                await loadFolders();
+                renderMessageList();
+            } catch (e) {}
+        }
+
+        async function toggleFlagCurrent() {
+            if (!state.selectedMessage) return;
+            const newFlaggedState = !state.selectedMessage.is_flagged;
+            try {
+                await apiCall(`/api/webmail/messages/${state.selectedMessage.id}/flag`, 'PATCH', { is_flagged: newFlaggedState });
+                state.selectedMessage.is_flagged = newFlaggedState;
+                btnFlagToggle.innerHTML = newFlaggedState ? '⭐ Unstar' : '☆ Star';
+                showToast(newFlaggedState ? 'Email starred.' : 'Email unstarred.');
+                renderMessageList();
+            } catch (e) {}
+        }
+
+        async function deleteCurrent() {
+            if (!state.selectedMessage) return;
+            if (!confirm('Are you sure you want to move this email to Trash?')) return;
+            try {
+                await apiCall(`/api/webmail/messages/${state.selectedMessage.id}/move`, 'PATCH', { folder: 'TRASH' });
+                showToast('Message moved to Trash.');
+                state.selectedMessage = null;
+                
+                // Hide container, show placeholder
+                detailPlaceholder.style.display = 'flex';
+                detailContainer.style.display = 'none';
+                
+                closeDetailMobile();
+                await loadFolders();
+                await loadMessages();
+            } catch (e) {}
+        }
+
+        function replyCurrent() {
+            if (!state.selectedMessage) return;
+            const msg = state.selectedMessage;
+            openComposeModal();
+            document.getElementById('compose-to').value = msg.from_address;
+            document.getElementById('compose-subject').value = msg.subject.startsWith('Re:') ? msg.subject : `Re: ${msg.subject}`;
+            
+            const replySnippet = `\n\n\n--- On ${new Date(msg.received_at || msg.sent_at).toLocaleString()}, ${msg.from_address} wrote:\n> ${msg.body_text || ''}`;
+            document.getElementById('compose-body').value = replySnippet;
+            document.getElementById('compose-body').focus();
+            document.getElementById('compose-body').setSelectionRange(0, 0);
+        }
+
+        function forwardCurrent() {
+            if (!state.selectedMessage) return;
+            const msg = state.selectedMessage;
+            openComposeModal();
+            document.getElementById('compose-subject').value = msg.subject.startsWith('Fwd:') ? msg.subject : `Fwd: ${msg.subject}`;
+            
+            const fwdSnippet = `\n\n\n--- Forwarded message ---\nFrom: ${msg.from_address}\nDate: ${new Date(msg.received_at || msg.sent_at).toLocaleString()}\nSubject: ${msg.subject}\n\n${msg.body_text || ''}`;
+            document.getElementById('compose-body').value = fwdSnippet;
+            document.getElementById('compose-body').focus();
+            document.getElementById('compose-body').setSelectionRange(0, 0);
+        }
+
+        // Compose Modal actions
+        function openComposeModal() {
+            composeModal.style.display = 'flex';
+            document.getElementById('compose-to').value = '';
+            document.getElementById('compose-cc').value = '';
+            document.getElementById('compose-subject').value = '';
+            document.getElementById('compose-body').value = '';
+        }
+
+        function closeComposeModal() {
+            composeModal.style.display = 'none';
+        }
+
+        async function sendComposeMail() {
+            const toVal = document.getElementById('compose-to').value;
+            const ccVal = document.getElementById('compose-cc').value;
+            const subject = document.getElementById('compose-subject').value;
+            const body = document.getElementById('compose-body').value;
+
+            if (!toVal) {
+                showToast('Please specify a recipient.', 'error');
+                return;
+            }
+
+            const to = toVal.split(',').map(s => s.trim()).filter(Boolean);
+            const cc = ccVal ? ccVal.split(',').map(s => s.trim()).filter(Boolean) : [];
+
+            const sendBtn = document.getElementById('btn-send-mail');
+            const originalText = sendBtn.innerHTML;
+            sendBtn.disabled = true;
+            sendBtn.innerHTML = 'Sending...';
+
+            try {
+                await apiCall('/api/webmail/send', 'POST', {
+                    to,
+                    cc: cc.length ? cc : undefined,
+                    subject,
+                    body_text: body,
+                    body_html: body.replace(/\n/g, '<br>')
+                });
+                showToast('Email sent successfully!');
+                closeComposeModal();
+                if (state.currentFolder === 'SENT') {
+                    await loadMessages();
+                }
+                await loadFolders();
+            } catch (e) {
+                // error is already toasted by apiCall
+            } finally {
+                sendBtn.disabled = false;
+                sendBtn.innerHTML = originalText;
+            }
+        }
+
+        // Mobile drawer toggles
+        function toggleMobileSidebar() {
+            state.sidebarActive = !state.sidebarActive;
+            if (state.sidebarActive) {
+                sidebar.classList.add('mobile-active');
+                sidebarOverlay.classList.add('active');
+            } else {
+                closeMobileSidebar();
+            }
+        }
+
+        function closeMobileSidebar() {
+            state.sidebarActive = false;
+            sidebar.classList.remove('mobile-active');
+            sidebarOverlay.classList.remove('active');
+        }
+
+        function closeDetailMobile() {
+            detailPane.classList.remove('mobile-active');
+        }
+
+        sidebarOverlay.onclick = closeMobileSidebar;
+
+        // Boot
+        init();
+    </script>
+</body>
+</html>

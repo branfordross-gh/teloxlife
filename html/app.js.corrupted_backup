@@ -1,0 +1,1071 @@
+window.fmt = (n, d = 2) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+let _actionLock = false;
+function withLock(btn, asyncFn) { if (_actionLock) return; _actionLock = true; const origText = btn.textContent; btn.disabled = true; btn.textContent = '⏳ Processing...'; btn.style.opacity = '0.6'; asyncFn().finally(() => { _actionLock = false; btn.disabled = false; btn.textContent = origText; btn.style.opacity = '1'; }); }
+const state = { user: null, token: localStorage.getItem('telox_token'), currentView: 'dashboard', cart: JSON.parse(localStorage.getItem('telox_cart') || '[]'), currentLang: localStorage.getItem('telox_lang') || 'en', selectedProductId: null, apiBase: '', walletSummary: null }
+const t = k => (({ en: { navDashboard: 'Dashboard', navNetwork: 'Network', navStore: 'Products', navWallet: 'Wallet', welcomeBack: 'Welcome back', cashWallet: 'Cash Wallet', accumulatedSales: 'Accumulated Sales', cashAccumulated: 'Cash Accumulated', rank: 'Current Rank', login: 'Log In', logout: 'Log Out', email: 'Email', password: 'Password', loginBtn: 'Log In', registerBtn: 'Sign Up', dontHaveAccount: "Don't have an account?", alreadyHaveAccount: 'Already have an account?', loginTitle: 'Log In to TeloxLife', registerTitle: 'Join TeloxLife', sponsorId: 'Sponsor ID (Optional)', addToCart: 'Add to Cart', inCart: 'Add to Cart', viewCart: 'View Cart', checkout: 'Place Order', cartEmpty: 'Your cart is empty', orderSuccess: 'Order Placed!', pointsEarned: 'Points Earned', orderTotal: 'Order Total', continueShopping: 'Shopping', transactionHistory: 'Transaction History', orderHistory: 'Order History', noTransactions: 'No transactions yet', remove: 'Remove', qty: 'Qty', subtotal: 'Subtotal', points: 'Pts', general: 'General', director: 'Director', master: 'Master', globalist: 'Globalist', progressTo: 'Progress to', guide: 'Guide', logInToViewNetwork: 'Log in to view your network', directParent: 'Direct Parent', invite: 'Invite', unableToLoadNetwork: 'Unable to load network', items: 'items', unableToLoadProducts: 'Unable to load products', cart: 'Cart', pointsBalance: 'Points Balance', networkCommission: 'Network Commission', dividend: 'Dividend', signUp: 'Sign Up', passwordReset: 'Password Reset', adminDashboard: 'Admin Dashboard', totalUsers: 'Total Members', totalSales: 'Total Sales', totalOrders: 'Total Orders', dividendsPaid: 'Dividends Paid', pointsApplied: 'Points Applied', networkTree: 'Network Tree', refreshList: 'Refresh List', manageProducts: 'Manage Products', addNewProduct: 'Add New Product', otherActions: 'Other Actions', viewUsers: 'View Members', viewAllMembers: 'View All Members', transactionLogs: 'Transaction Logs', auditLogs: 'Audit Logs', memberManagement: 'Member Management', addNewMember: 'Add New Member', userCol: 'User', statusCol: 'Status', cashCol: 'Cash', shopCol: 'Points', nameCol: 'Name', countryCol: 'Country', phoneCol: 'Phone', shippingCol: 'Shipping', trcCol: 'TRC20', ercCol: 'ERC20', bepCol: 'BEP20', centerCol: 'Center', branchCol: 'Branch', uplineCol: 'Upline ID', actionsCol: 'Actions', expectedPayouts: 'Expected Payouts', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', teamSales: 'Team Sales', teamMembers: 'Team Members', sponsoringRewards: 'Sponsoring Rewards', teloxCoinDistributed: 'TeloX coin distributed', teloxCoins: 'TeloX Coins' }, ko: { navDashboard: '대시보드', navNetwork: '네트워크', navStore: '제품', navWallet: '지갑', welcomeBack: '환영합니다', cashWallet: '현금 지갑', shopWallet: '현재 포인트', accumulatedSales: '누적 매출', accumulatedIncome: '누적 수익', rank: '현재 직급', login: '로그인', logout: '로그아웃', email: '이메일', password: '비밀번호', loginBtn: '로그인', registerBtn: '회원가입', loginTitle: '텔로엑스라이프 로그인', registerTitle: '텔로엑스라이프 가입', sponsorId: '스폰서 ID (선택)', addToCart: '장바구니 추가', inCart: '✓ 추가됨', viewCart: '장바구니 보기', checkout: '주문하기', cartEmpty: '장바구니가 비어 있습니다', orderSuccess: '주문 완료!', pointsEarned: '적립 포인트', orderTotal: '주문 총액', continueShopping: '쇼핑 계속', transactionHistory: '거래 내역', orderHistory: '주문 내역', noTransactions: '거래 내역이 없습니다', remove: '삭제', qty: '수량', subtotal: '소계', points: '포인트', general: '일반', director: '이사', master: '상임이사', globalist: '글로벌이사', progressTo: '진행률', guide: '안내서', logInToViewNetwork: '네트워크를 보려면 로그인하세요', directParent: '직속 상위', invite: '초대', unableToLoadNetwork: '네트워크를 불러올 수 없습니다', items: '개', unableToLoadProducts: '제품을 불러올 수 없습니다', cart: '장바구니', pointsBalance: '포인트 잔액', networkCommission: '네트워크 수수료', dividend: '배당금', signUp: '회원가입', passwordReset: '비밀번호 재설정', adminDashboard: '관리자 대시보드', totalUsers: '총 회원수', totalSales: '총 매출', totalOrders: '총 주문수', dividendsPaid: '배당금 지급액', pointsApplied: '포인트 적용', networkTree: '네트워크 트리', refreshList: '새로고침', manageProducts: '제품 관리', addNewProduct: '제품 추가', otherActions: '기타 작업', viewUsers: '회원 보기', viewAllMembers: '모든 회원 보기', transactionLogs: '거래 로그', auditLogs: '감사 로그', memberManagement: '회원 관리', addNewMember: '신규 회원 추가', userCol: '회원', statusCol: '상태', cashCol: '현금', shopCol: '포인트', nameCol: '이름', countryCol: '국가', phoneCol: '전화', shippingCol: '배송지', trcCol: 'TRC20', ercCol: 'ERC20', bepCol: 'BEP20', centerCol: '센터', branchCol: '지사', uplineCol: '상위 ID', actionsCol: '작업', expectedPayouts: '예정 지급액', daily: '일일', weekly: '주간', monthly: '월간', teamSales: '팀 매출', teamMembers: '팀 인원', sponsoringRewards: '추천 수당', teloxCoinDistributed: '텔로엑스 코인 배당', teloxCoins: '텔로엑스 코인' } })[state.currentLang] || {})[k] || k;
+
+async function apiCall(ep, method = 'POST', body = null) {
+    const h = { 'Content-Type': 'application/json' }
+    if (state.token) h['Authorization'] = 'Bearer ' + state.token;
+
+    // Add cache-busting for GET requests
+    let url = state.apiBase + ep;
+    if (method === 'GET') {
+        const separator = url.includes('?') ? '&' : '?';
+        url += `${separator}_=${Date.now()}`;
+    }
+
+    const o = { method, headers: h }
+    if (body) o.body = JSON.stringify(body);
+    const r = await fetch(url, o);
+    let d = {}
+    try { d = await r.json() } catch (e) { }
+    if (!r.ok) throw new Error(d.detail || d.message || 'Request failed');
+    return d;
+}
+async function login(email, pw) { const d = await apiCall('/api/auth/login', 'POST', { email, password: pw }); state.token = d.access_token; localStorage.setItem('telox_token', d.access_token); await fetchCurrentUser(); }
+async function signUp(email, pw, sp, name, country, phone, shipping, trc20, erc20, bep20, center, branch, upline) {
+    await apiCall('/api/auth/register', 'POST', {
+        email, password: pw, sponsor_id: sp, full_name: name, country, phone,
+        shipping_address: shipping, trc20_address: trc20, erc20_address: erc20,
+        bep20_address: bep20, center, branch, upline_id: upline
+    });
+    showToast('Sign Up successful!');
+    showModal('login');
+}
+async function fetchCurrentUser() { try { state.user = await apiCall('/api/auth/me', 'GET') } catch (e) { state.user = null } updateAuthUI(); }
+async function logout() { showConfirmModal('Log Out', 'Are you sure?', async () => { try { await apiCall('/api/auth/logout', 'GET') } catch (e) { } state.token = null; state.user = null; localStorage.removeItem('telox_token'); updateAuthUI(); closeModal(); navigateTo('dashboard'); showToast('Logged out') }); }
+function showToast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.classList.add('show'), 10); setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300) }, 3000); }
+function showConfirmModal(title, msg, cb) { const w = document.createElement('div'); w.innerHTML = '<div class="modal-backdrop" style="z-index:9999;"><div class="modal-content" style="text-align:center"><h2>' + title + '</h2><p style="color:var(--text-secondary);margin:20px 0">' + msg + '</p><div style="display:flex;gap:12px"><button class="btn-secondary" id="c-cancel-btn" style="flex:1;padding:12px;border-radius:8px">Cancel</button><button class="btn-primary" id="c-ok-btn" style="flex:1;padding:12px;border-radius:8px">Confirm</button></div></div></div>'; document.body.appendChild(w); document.getElementById('c-cancel-btn').onclick = () => w.remove(); document.getElementById('c-ok-btn').onclick = () => { const btn = document.getElementById('c-ok-btn'); if (btn.disabled) return; btn.disabled = true; btn.textContent = '⏳ Processing...'; btn.style.opacity = '0.6'; cb(); w.remove(); } }
+function closeModal() { document.getElementById('modal-container').classList.add('hidden'); }
+window.isAdmin = (user) => user && (user.is_admin || ['branfordross@gmail.com', 'usazeus101@gmail.com', 'usazeus1@gmail.com'].includes(user.email));
+function updateAuthUI() { console.log('Updating Auth UI. User:', state.user?.email, 'IsAdmin:', isAdmin(state.user)); const b = document.getElementById('auth-btn'), pb = document.getElementById('profile-btn'), cb = document.getElementById('cart-btn'), navA = document.getElementById('nav-admin'); if (b && pb) { if (state.user) { b.style.display = 'none'; pb.style.display = 'flex'; pb.onclick = showProfileModal; if (cb) cb.style.display = 'flex'; if (navA && isAdmin(state.user)) navA.style.display = 'flex'; } else { b.style.display = 'flex'; pb.style.display = 'none'; b.onclick = () => showModal('login'); if (cb) cb.style.display = 'none'; if (navA) navA.style.display = 'none'; } } updateCartBadge(); const hero = document.getElementById('intro-hero'); if (hero) { if (!state.user && state.currentView === 'dashboard') hero.style.display = 'block'; else hero.style.display = 'none'; } }
+function showProfileModal() {
+    const m = document.getElementById('modal-container'), u = state.user;
+    if (!u) return;
+    const email = u.email || 'User';
+    const name = u.full_name || '';
+    const teloxId = u.telox_id || 'N/A';
+    const rank = u.rank || 'General';
+    m.innerHTML = '<div class="modal-backdrop"><div class="modal-content"><div style="text-align:center;margin-bottom:15px"><div style="width:80px;height:80px;background:var(--bg-tertiary);border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:2rem">' + email.charAt(0).toUpperCase() + '</div><h3 style="margin:10px 0">' + name + '</h3></div><div class="profile-info"><div class="info-row"><label style="font-size:0.8rem; color:var(--text-secondary)">Full Name</label><input type="text" id="profile-name" value="' + name + '" placeholder="Enter your name" style="width:100%; padding:8px; background:var(--bg-tertiary); border:1px solid var(--border-light); color:white; border-radius:6px; margin-top:4px;"></div><div class="info-row"><span>Telox ID:</span> <b>' + teloxId + '</b></div><div class="info-row"><span>Email:</span> <b>' + email + '</b></div><div class="info-row"><span>Current Rank:</span> <b style="color:var(--accent-gold)">' + rank + '</b></div><div class="info-row"><span>Language:</span> <div id="lang-select" class="lang-selector"><div class="lang-option ' + (state.currentLang === 'en' ? 'active' : '') + '" onclick="closeModal()">&times;</button></div></div>';
+    m.classList.remove('hidden');
+}
+async function updateProfileName() {
+    const nameInput = document.getElementById('profile-name');
+    if (!nameInput) return;
+    const name = nameInput.value;
+    try {
+        await apiCall('/api/auth/me', 'PATCH', { full_name: name });
+        await fetchCurrentUser();
+        navigateTo(state.currentView);
+    } catch (e) { showToast(e.message); }
+}
+function updateLanguage(lang) {
+    state.currentLang = lang;
+    localStorage.setItem('telox_lang', lang);
+    showProfileModal();
+    navigateTo(state.currentView);
+}
+function showModal(type, ps) {
+    const m = document.getElementById('modal-container'), isL = type === 'login', isR = type === 'register', isF = type === 'forgot', isP = type === 'reset', sc = ps || new URLSearchParams(window.location.search).get('sponsor_code');
+    let title = t('loginTitle');
+    if (isR) title = t('registerTitle');
+    if (isF) title = t('forgotPassword');
+    if (isP) title = t('passwordReset');
+    let formHtml = '';
+    if (isL || isR) {
+        formHtml = '<form id="auth-form"><input type="email" id="auth-email" placeholder="' + t('email') + '" required><input type="password" id="auth-password" placeholder="' + t('password') + '" required>' + (isL ? '' : '<input type="text" id="auth-name" placeholder="Name" required><input type="text" id="auth-country" placeholder="Country" required><input type="text" id="auth-phone" placeholder="Phone" required><input type="text" id="auth-shipping" placeholder="Shipping Address" required><input type="text" id="auth-trc20" placeholder="USDT TRC20"><input type="text" id="auth-erc20" placeholder="USDT ERC20"><input type="text" id="auth-bep20" placeholder="USDT BEP20"><input type="text" id="auth-center" placeholder="Center"><input type="text" id="auth-branch" placeholder="Branch"><input type="text" id="auth-sponsor" placeholder="' + t('sponsorId') + '" value="' + (sc || '') + '"><input type="text" id="auth-upline" placeholder="Upline ID">') + '<button type="submit" class="btn-primary" style="width:100%;margin-top:10px">' + (isL ? t('loginBtn') : t('registerBtn')) + '</button></form>';
+    } else if (isF) {
+        formHtml = '<form id="forgot-form"><input type="email" id="forgot-email" placeholder="' + t('email') + '" required><button type="submit" class="btn-primary" style="width:100%;margin-top:10px">' + t('sendResetCode') + '</button></form>';
+    } else if (isP) {
+        formHtml = '<form id="reset-form"><input type="email" id="reset-email" placeholder="' + t('email') + '" required><input type="text" id="reset-code" placeholder="' + t('verificationCode') + '" required><input type="password" id="reset-password" placeholder="' + t('newPassword') + '" required><button type="submit" class="btn-primary" style="width:100%;margin-top:10px">' + t('resetPasswordBtn') + '</button></form>';
+    }
+    m.innerHTML = '<div class="modal-backdrop"><div class="modal-content" style="max-height:85vh; overflow-y:auto;"><h2>' + title + '</h2>' + formHtml + '<p style="text-align:center;margin-top:16px;font-size:0.85rem;color:var(--text-secondary)" id="modal-footer">' + (isL ? t('dontHaveAccount') + ' <a style="color:var(--accent-gold);cursor:pointer" id="switch-auth">' + t('registerBtn') + '</a>' : (isR ? t('alreadyHaveAccount') + ' <a style="color:var(--accent-gold);cursor:pointer" id="switch-auth">' + t('loginBtn') + '</a>' : '')) + '</p><button class="modal-close" onclick="closeModal()">&times;</button></div></div>';
+    m.classList.remove('hidden');
+    const sw = document.getElementById('switch-auth');
+    if (sw) sw.onclick = () => showModal(isL ? 'register' : 'login');
+    if (isL || isR) {
+        document.getElementById('auth-form').onsubmit = async e => {
+            e.preventDefault();
+            const em = document.getElementById('auth-email').value, pw = document.getElementById('auth-password').value;
+            try {
+                if (isL) { await login(em, pw); closeModal(); navigateTo('dashboard') }
+                else { await signUp(em, pw, document.getElementById('auth-sponsor')?.value || null, document.getElementById('auth-name')?.value, document.getElementById('auth-country')?.value, document.getElementById('auth-phone')?.value, document.getElementById('auth-shipping')?.value, document.getElementById('auth-trc20')?.value, document.getElementById('auth-erc20')?.value, document.getElementById('auth-bep20')?.value, document.getElementById('auth-center')?.value, document.getElementById('auth-branch')?.value, document.getElementById('auth-upline')?.value) }
+            } catch (err) { showToast(err.message); if (isL && (err.message.toLowerCase().includes('password') || err.message.toLowerCase().includes('invalid'))) { const f = document.getElementById('modal-footer'); if (f) f.innerHTML = '<a style="color:var(--accent-gold);cursor:pointer;display:block;margin-bottom:10px" onclick="closeModal()")>' + t('forgotPassword') + '</a>' + f.innerHTML; } }
+        }
+    } else if (isF) {
+        document.getElementById('forgot-form').onsubmit = async e => {
+            e.preventDefault();
+            try { await apiCall('/api/auth/request-password-reset', 'POST', { email: document.getElementById('forgot-email').value, purpose: 'RESET' }); showToast(t('resetCodeSent')); showModal('reset'); } catch (err) { showToast(err.message) }
+        }
+    } else if (isP) {
+        document.getElementById('reset-form').onsubmit = async e => {
+            e.preventDefault();
+            try { await apiCall('/api/auth/reset-password', 'POST', { email: document.getElementById('reset-email').value, verification_code: document.getElementById('reset-code').value, password: document.getElementById('reset-password').value, purpose: 'RESET' }); showToast(t('passwordResetSuccess')); showModal('login'); } catch (err) { showToast(err.message) }
+        }
+    }
+}
+function saveCart() { localStorage.setItem('telox_cart', JSON.stringify(state.cart)); updateCartBadge(); }
+function addToCart(prod, qty = 1) {
+    const ex = state.cart.find(c => c.product_id === prod.id);
+    if (ex) {
+        ex.quantity += qty;
+    } else {
+        state.cart.push({ product_id: prod.id, name: prod.name_en, price: prod.price, quantity: qty });
+    }
+    saveCart();
+    showToast(`${qty} x ${prod.name_en} added!`);
+}
+function removeFromCart(pid) { state.cart = state.cart.filter(c => c.product_id !== pid); saveCart(); }
+function updateQty(pid, d) { const it = state.cart.find(c => c.product_id === pid); if (!it) return; it.quantity += d; if (it.quantity < 1) removeFromCart(pid); else saveCart(); }
+function getCartTotal() { return state.cart.reduce((s, c) => s + c.price * c.quantity, 0); }
+function getCartCount() { return state.cart.reduce((s, c) => s + c.quantity, 0); }
+function updateCartBadge() { const b = document.getElementById('cart-badge'); if (b) { const c = getCartCount(); b.textContent = c; b.style.display = c > 0 ? 'flex' : 'none'; } }
+function navigateTo(v) { state.currentView = v; document.querySelectorAll('.nav-item').forEach(i => { i.classList.toggle('active', i.dataset.target === v) }); const hero = document.getElementById('intro-hero'); if (hero) { hero.style.display = (!state.user && v === 'dashboard') ? 'block' : 'none'; } renderView(v); }
+async function renderView(v) {
+    const root = document.getElementById('app-root'); if (!root) return; root.innerHTML = ''; const c = document.createElement('div'); c.className = 'container fade-in'; root.appendChild(c);
+    switch (v) {
+        case 'dashboard': await renderDashboard(c); break; case 'network': await renderNetwork(c); break; case 'store': await renderStore(c); break; case 'cart': renderCart(c); break; case 'wallet': await renderWallet(c); break; case 'admin': await renderAdmin(c); break; case 'product-detail': await renderProductDetail(c); break;
+    }
+}
+async function renderDashboard(c) {
+    if (!state.user) return;
+    try {
+        const u = await apiCall('/api/wallet/summary', 'GET');
+        console.log('Wallet Summary API Response:', u);
+        state.walletSummary = u; // Store for modal access
+        const d = u.expected_distributions || { daily: 0, weekly: 0, monthly: 0 }
+        const name = state.user.full_name || (state.user.email ? state.user.email.split('@')[0] : 'User');
+
+        c.innerHTML = '<div class="view-title">' + t('welcomeBack'} + ', ' + name + '!'</div >
+            <div class="balance-grid">
+                <div class="balance-card card-glow">
+                    <div class="balance-label">💵 ${t('cashWallet')}</div>
+                    <div class="balance-value" style="color:var(--accent-gold)">$${fmt(u.cash_wallet)}</div>
+                </div>
+                <div class="balance-card">
+                    <div class="balance-label">🪙 ${t('teloxCoins')}</div>
+                    <div class="balance-value" style="color:var(--accent-gold)">${fmt(u.telox_coins, 2)}</div>
+                </div>
+                <div class="balance-card">
+                    <div class="balance-label">⭐ Accumulated Points</div>
+                    <div class="balance-value">${fmt(u.accumulated_points, 0)} ${t('points')}</div>
+                </div>
+            </div>
+
+            <div class="card" style="border-left: 4px solid var(--accent-green);">
+                <div class="balance-label">📈 ${t('sponsoringRewards')}</div>
+                <div style="font-size:1.5rem; font-weight:700; margin-top:4px; color:var(--accent-green)">$${fmt(u.total_sponsoring_rewards)}</div>
+            </div>
+
+            <div class="balance-grid" style="margin-top: 20px;">
+                <div class="balance-card" style="background: var(--bg-tertiary);">
+                    <div class="balance-label">👥 ${t('teamSales')}</div>
+                    <div style="display:flex; justify-content:space-between; margin-top:8px; font-size:0.9rem;">
+                        <span style="color:var(--accent-gold)">L: $${fmt(u.left_leg_volume, 0)}</span>
+                        <span style="color:var(--accent-gold)">R: $${fmt(u.right_leg_volume, 0)}</span>
+                    </div>
+                </div>
+                <div class="balance-card" style="background: var(--bg-tertiary);">
+                    <div class="balance-label">👥 ${t('teamMembers')}</div>
+                    <div style="display:flex; justify-content:space-between; margin-top:8px; font-size:0.9rem;">
+                        <span>L: ${u.left_leg_count}</span>
+                        <span>R: ${u.right_leg_count}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="section-title" style="cursor:pointer" onclick="closeModal()">ℹ️ ${t('expectedPayouts')}</div>
+                <div class="balance-grid" style="margin-top:10px;">
+                    <div class="balance-card" style="background:var(--bg-tertiary); cursor:pointer" onclick="closeModal()">
+                        <div class="balance-label">☀️ ${t('daily')}</div>
+                        <div class="balance-value">$${fmt(d.daily)}</div>
+                    </div>
+                    <div class="balance-card" style="background:var(--bg-tertiary); cursor:pointer" onclick="closeModal()">
+                        <div class="balance-label">📅 ${t('weekly')}</div>
+                        <div class="balance-value">$${fmt(d.weekly)}</div>
+                    </div>
+                    <div class="balance-card" style="background:var(--bg-tertiary); cursor:pointer" onclick="closeModal()">
+                        <div class="balance-label">🗓️ ${t('monthly')}</div>
+                        <div class="balance-value">$${fmt(d.monthly)}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                    <div>
+                        <div class="balance-label">🏅 ${t('rank')}</div>
+                        <div class="rank-badge" style="margin-top:6px">${(u.rank || t('general'))}</div>
+                    </div>
+                    <div style="text-align:right">
+                        <div class="balance-label" style="font-size:0.7rem;">Total Accumulated</div>
+                        <div style="font-size:1rem;font-weight:600;margin-top:2px">$${fmt(u.accumulated_sales)}</div>
+                        <div class="balance-label" style="font-size:0.7rem; margin-top:5px;">Team Production</div>
+                        <div style="font-size:1rem;font-weight:600;margin-top:2px">$${fmt(u.left_leg_volume + u.right_leg_volume)}</div>
+                    </div>
+                </div>
+                ${getRankProgress(state.user)}
+            </div>
+
+            <div id="recent-orders-section">
+                <div class="section-header">
+                    <div class="section-title">📦 Recent Orders</div>
+                </div>
+                <div id="recent-orders-list">Loading orders...</div>
+            </div>
+    `;
+        setTimeout(fetchRecentOrders, 10);
+    } catch (e) {
+        console.error('Dashboard error:', e);
+        renderDashboardFallback(c);
+    }
+}
+
+async function fetchRecentOrders() {
+    const list = document.getElementById('recent-orders-list');
+    if (!list) return;
+    try {
+        const orders = await apiCall('/api/orders', 'GET');
+        if (!orders.length) {
+            list.innerHTML = '<div style="color:var(--text-secondary); font-size:0.8rem; text-align:center; padding:10px;">No recent orders.</div>';
+            return;
+        }
+        let html = '';
+        orders.slice(0, 5).forEach(o => {
+            html += `< div class="card" style = "padding:12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;" >
+                <div>
+                    <div style="font-weight:600; font-size:0.9rem;">$${fmt(o.total_amount)}</div>
+                    <div style="font-size:0.7rem; color:var(--text-secondary)">${new Date(o.created_at).toLocaleDateString()}</div>
+                </div>
+                <div style="text-align:right">
+                    <div style="font-size:0.7rem; color:${o.status === 'COMPLETED' ? 'var(--accent-green)' : (o.status === 'CANCELLED' ? 'var(--accent-red)' : 'var(--accent-gold)')} font-weight:600;">${o.status}</div>
+                    ${o.status === 'PENDING' ? `<button onclick="closeModal()">Cancel</button>` : ''}
+                </div>
+            </div > `;
+        });
+        list.innerHTML = html;
+    } catch (e) {
+        list.innerHTML = 'Error loading orders.';
+    }
+}
+
+window.cancelMyOrder = async function (oid) {
+    if (!confirm('Are you sure you want to cancel this order?')) return;
+    try {
+        await apiCall(`/ api / orders / ${ oid }/cancel`, 'POST');
+    showToast('Order cancelled');
+    fetchRecentOrders();
+} catch (e) {
+    showToast(e.message);
+}
+}
+function renderDashboardFallback(c) {
+    const u = state.user;
+    c.innerHTML = '<div class="view-title">' + t('welcomeBack') + ', ' + (u.full_name || '') + '!</div><div class="balance-grid"><div class="balance-card card-glow"><div class="balance-label">💵 ' + t('cashWallet') + '</div><div class="balance-value" style="color:var(--accent-gold)">$' + fmt(u.cash_wallet) + '</div></div><div class="balance-card"><div class="balance-label">🪙 ' + t('teloxCoins') + '</div><div class="balance-value" style="color:var(--accent-gold)">' + fmt(u.telox_coins, 2) + '</div></div><div class="balance-card"><div class="balance-label">📈 ' + t('cashAccumulated') + '</div><div class="balance-value" style="color:var(--accent-green)">$' + fmt(u.cash_accumulated || u.accumulated_income) + '</div></div></div><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div><div class="balance-label">🏅 ' + t('rank') + '</div><div class="rank-badge" style="margin-top:6px">' + (u.rank || t('general')) + '</div></div><div style="text-align:right"><div class="balance-label">📊 ' + t('accumulatedSales') + '</div><div class="font-size:1.1rem;font-weight:600;margin-top:4px">$' + fmt(u.accumulated_sales) + '</div></div></div>' + getRankProgress(u) + '</div>';
+}
+function getRankProgress(u) { const s = u.accumulated_sales || 0; let next = '1 Star', thr = 1000; if (s >= 300000) return '<div style="margin-top:12px;font-size:0.75rem;color:var(--accent-gold)">★ Maximum Rank Achieved</div>'; if (s >= 100000) { next = 'Globalist'; thr = 300000 } else if (s >= 30000) { next = 'Master'; thr = 100000 } else if (s >= 10000) { next = 'Director'; thr = 30000 } else if (s >= 5000) { next = '3 Star'; thr = 10000 } else if (s >= 1000) { next = '2 Star'; thr = 5000 } const pct = Math.min((s / thr) * 100, 100); return '<div style="margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:0.7rem;color:var(--text-secondary)"><span>Progress to ' + next + '</span><span>$' + fmt(s, 0) + ' / $' + fmt(thr, 0) + '</span></div><div class="progress-bar"><div class="progress-fill" style="width: ' + pct + '%"></div></div></div>'; }
+async function renderNetwork(c) {
+    c.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px"> <div class="view-title" style="margin-bottom:0">' + t('navNetwork') + '</div> <button onclick="closeModal()" class="btn-secondary">&times;</button> </div>';
+    if (!state.user) {
+        c.innerHTML += '<div class="card" style="text-align:center"><p style="color:var(--text-secondary)">' + t('logInToViewNetwork') + '</p></div>';
+        return;
+    }
+    try {
+        const tree = await apiCall('/api/network/tree', 'POST');
+        const canvas = document.createElement('canvas');
+        canvas.id = 'network-canvas';
+        canvas.style.cssText = 'cursor:grab; width:100%; height:500px; background:#0b0e14;';
+        c.appendChild(canvas);
+        NetworkVisualizer.init(canvas, tree, false);
+    } catch (e) {
+        showToast(e.message);
+        if (!state.user) { const canvas = c.querySelector('#network-canvas'); if (canvas) canvas.style.display = 'none'; c.innerHTML += '<div class="card" style="text-align:center"><p style="color:var(--text-secondary)">' + t('logInToViewNetwork') + '</p></div>'; return; }
+        async function renderNetwork(c) {
+            c.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px"> <div class="view-title" style="margin-bottom:0">' + t('navNetwork') + '</div> <button onclick="closeModal()" class="btn-secondary">&times;</button> </div>';
+            if (!state.user) {
+                c.innerHTML += '<div class="card" style="text-align:center"><p style="color:var(--text-secondary)">' + t('logInToViewNetwork') + '</p></div>';
+                return;
+            }
+            try {
+                const tree = await apiCall('/api/network/tree', 'POST');
+                const canvas = document.createElement('canvas');
+                canvas.id = 'network-canvas';
+                canvas.style.cssText = 'cursor:grab; width:100%; height:500px; background:#0b0e14;';
+                c.appendChild(canvas);
+                NetworkVisualizer.init(canvas, tree, false);
+            } catch (e) {
+                showToast(e.message);
+            }
+        }
+        resetView() { if (!this.canvas) return; this.zoom = 1; this.offset = { x: this.canvas.width / 2, y: 80 } },
+        zoomIn() { this.zoom *= 1.2; }, zoomOut() { this.zoom /= 1.2; },
+        setupEvents() { this.canvas.onmousedown = (e) => { this.isDragging = true; this.lastMouse = { x: e.clientX, y: e.clientY } this.lastMouseDown = { x: e.clientX, y: e.clientY } this.canvas.style.cursor = 'grabbing'; if (this.isAdmin && this.hoverNode && !this.hoverNode.isPlaceholder) { this.dragTarget = this.hoverNode; } } this.canvas.onclick = (e) => { const dist = Math.hypot(e.clientX - (this.lastMouseDown?.x || e.clientX), e.clientY - (this.lastMouseDown?.y || e.clientY)); if (dist > 5) return; if (this.hoverNode && this.hoverNode.isPlaceholder && !this.isAdmin) { showInviteModal(); } else if (this.hoverNode && this.hoverNode.isPlaceholder && this.isAdmin) { showAddMemberModal(); } else if (this.isAdmin && this.hoverNode && !this.hoverNode.isPlaceholder) { const u = { id: this.hoverNode.id, full_name: this.hoverNode.name, email: this.hoverNode.email, rank: this.hoverNode.rank, accumulated_sales: this.hoverNode.sales, accumulated_income: this.hoverNode.income, left_leg_volume: this.hoverNode.left_leg_volume, right_leg_volume: this.hoverNode.right_leg_volume, status: this.hoverNode.status, cash_wallet: this.hoverNode.cash_wallet } window.editAdminUser(encodeURIComponent(JSON.stringify(u))); } } window.onmousemove = (e) => { if (!this.canvas) return; const rect = this.canvas.getBoundingClientRect(); const mouseX = (e.clientX - rect.left - this.offset.x) / this.zoom; const mouseY = (e.clientY - rect.top - this.offset.y) / this.zoom; if (this.isDragging && !this.dragTarget) { const dx = e.clientX - this.lastMouse.x; const dy = e.clientY - this.lastMouse.y; this.offset.x += dx; this.offset.y += dy; this.lastMouse = { x: e.clientX, y: e.clientY } } else if (this.dragTarget) { this.dragTarget.dragX = mouseX; this.dragTarget.dragY = mouseY; } this.hoverNode = null; for (const node of this.nodes) { const dist = Math.hypot(node.x - mouseX, node.y - mouseY); if (dist < 25) { this.hoverNode = node; break; } } this.updateTooltip(e.clientX, e.clientY); if (this.canvas && !this.isDragging) { if (this.hoverNode && this.hoverNode.isPlaceholder) { this.canvas.style.cursor = 'pointer'; } else if (this.hoverNode && !this.hoverNode.isPlaceholder) { this.canvas.style.cursor = 'pointer'; } else { this.canvas.style.cursor = 'grab'; } } } window.onmouseup = async (e) => { if (this.isAdmin && this.dragTarget && this.hoverNode && this.hoverNode.isPlaceholder) { const target = this.hoverNode; const node = this.dragTarget; const targetEmail = this.nodes.find(n => n.id == target.parentId)?.email || 'Unknown'; confirmPlacement(node, { email: targetEmail, position: target.position }, async () => { try { await apiCall(`/api/admin/users/${node.id}/placement`, 'POST', { parent_id: target.parentId, position: target.position }); showToast('Placement updated'); const tree = await apiCall('/api/admin/binary_tree', 'GET'); this.treeData = tree; this.needsLayout = true; } catch (err) { showToast(err.message); } }); } if (this.dragTarget) { delete this.dragTarget.dragX; delete this.dragTarget.dragY; } this.isDragging = false; this.dragTarget = null; if (this.canvas) this.canvas.style.cursor = 'grab'; } this.canvas.onwheel = (e) => { e.preventDefault(); const delta = e.deltaY > 0 ? 0.9 : 1.1; this.zoom *= delta; } },
+        updateTooltip(screenX, screenY) { const tip = document.getElementById(this.isAdmin ? 'admin-node-tooltip' : 'node-tooltip'); if (!tip) return; if (this.hoverNode && !this.hoverNode.isPlaceholder) { tip.classList.remove('hidden'); tip.style.left = (screenX + 12) + 'px'; tip.style.top = (screenY - 10) + 'px'; const n = this.hoverNode; const isKo = state.currentLang === 'ko'; const countDescendants = (childNode) => { if (!childNode || childNode.isPlaceholder) return { count: 0, sales: 0 } let res = { count: 1, sales: childNode.sales || 0 } if (childNode.left_children) { childNode.left_children.forEach(c => { const r = countDescendants(c); res.count += r.count; res.sales += r.sales; }); } if (childNode.right_children) { childNode.right_children.forEach(c => { const r = countDescendants(c); res.count += r.count; res.sales += r.sales; }); } return res; } let leftCount = 0, rightCount = 0, leftVol = 0, rightVol = 0; if (n.left_children) { n.left_children.forEach(c => { const r = countDescendants(c); leftCount += r.count; leftVol += r.sales; }); } if (n.right_children) { n.right_children.forEach(c => { const r = countDescendants(c); rightCount += r.count; rightVol += r.sales; }); } tip.innerHTML = `<div style="font-weight:bold; color:var(--accent-gold);">${n.name || n.email.split('@')[0]}</div>${this.isAdmin ? `<div style="color:#aaa; font-size:0.7rem;">ID: ${n.telox_id}<br>Leg: ${n.position || 'ROOT'}</div>` : `<div style="color:#aaa; font-size:0.7rem;">Leg: ${n.position || 'ROOT'}</div>`}<div style="margin-top:5px; border-top:1px solid #333; padding-top:5px;"><div>${isKo ? '매출' : 'Sales'}: $${fmt(n.sales, 0)}</div><div>${isKo ? '수익' : 'Income'}: $${fmt(n.income || 0, 0)}</div><div style="margin-top:5px; padding-top:5px; border-top:1px dashed #444;"><div style="color:var(--accent-green); font-size:0.8rem;">${isKo ? '왼쪽 총합' : 'Left Total'}: $${fmt(leftVol, 0)} (${leftCount}${isKo ? '명' : ' members'})</div><div style="color:var(--accent-gold); font-size:0.8rem;">${isKo ? '오른쪽 총합' : 'Right Total'}: $${fmt(rightVol, 0)} (${rightCount}${isKo ? '명' : ' members'})</div></div>${this.isAdmin ? `<div style="margin-top:5px; color:#888; font-size:0.7rem;"><div>${isKo ? '스폰서' : 'Sponsor'}: ${n.parentId || 'None'}</div></div>` : ''}</div>`; } else if (this.hoverNode && this.hoverNode.isPlaceholder && !this.isAdmin) { tip.classList.remove('hidden'); tip.style.left = (screenX + 12) + 'px'; tip.style.top = (screenY - 10) + 'px'; tip.innerHTML = `<div style="color:var(--accent-gold); font-weight:bold;">${state.currentLang === 'ko' ? '+ 회원 초대' : '+ Invite Member'}</div><div style="color:#aaa; font-size:0.7rem;">${state.currentLang === 'ko' ? '초대장을 보내려면 클릭하세요' : 'Click to send invitation'}</div>`; } else { tip.classList.add('hidden'); } },
+        layout() {
+            this.nodes = [];
+            const gapY = 80;
+            const minGapX = 60;
+
+            // 1. Recursive function to measure subtree width (bottom-up)
+            const measure = (node) => {
+                if (!node || !node.id) return 1; // Base width for a placeholder
+
+                const lefts = node.left_children || [];
+                const rights = node.right_children || [];
+
+                // Width is the sum of children's widths (min 1 per side for placeholders)
+                let lw = 0;
+                if (lefts.length > 0) lefts.forEach(c => lw += measure(c));
+                else lw = 1;
+
+                let rw = 0;
+                if (rights.length > 0) rights.forEach(c => rw += measure(c));
+                else rw = 1;
+
+                node._width = lw + rw;
+                return node._width;
+            }
+
+            // 2. Recursive function to position nodes (top-down)
+            const position = (node, xStart, y, parentX, parentY, parentId) => {
+                if (!node || !node.id) return;
+
+                const totalWidth = node._width * minGapX;
+                const x = xStart + totalWidth / 2;
+
+                const nData = {
+                    id: node.id, email: node.email, name: node.name, telox_id: node.telox_id,
+                    rank: node.rank, sales: node.sales || 0, income: node.income || 0,
+                    left_leg_volume: node.left_leg_volume || 0, right_leg_volume: node.right_leg_volume || 0,
+                    status: node.status, cash_wallet: node.cash_wallet || 0,
+                    x, y, parentX, parentY, parentId, position: node.position, left_children: node.left_children, right_children: node.right_children
+                }
+                this.nodes.push(nData);
+
+                const lefts = node.left_children || [];
+                const rights = node.right_children || [];
+
+                let currentX = xStart;
+
+                // Position Left Leg
+                if (lefts.length > 0) {
+                    lefts.forEach(child => {
+                        const childWidth = child._width * minGapX;
+                        position(child, currentX, y + gapY, x, y, node.id);
+                        currentX += childWidth;
+                    });
+                } else {
+                    this.nodes.push({ isPlaceholder: true, x: currentX + minGapX / 2, y: y + gapY, parentX: x, parentY: y, position: 'LEFT', parentId: node.id });
+                    currentX += minGapX;
+                }
+
+                // Position Right Leg
+                if (rights.length > 0) {
+                    rights.forEach(child => {
+                        const childWidth = child._width * minGapX;
+                        position(child, currentX, y + gapY, x, y, node.id);
+                        currentX += childWidth;
+                    });
+                } else {
+                    this.nodes.push({ isPlaceholder: true, x: currentX + minGapX / 2, y: y + gapY, parentX: x, parentY: y, position: 'RIGHT', parentId: node.id });
+                    currentX += minGapX;
+                }
+            }
+
+            const roots = Array.isArray(this.treeData) ? this.treeData : [this.treeData];
+            let totalTreeWidth = 0;
+            roots.forEach(r => { if (r) totalTreeWidth += measure(r) * minGapX; });
+
+            let currentX = -totalTreeWidth / 2;
+            roots.forEach(r => {
+                if (r) {
+                    const w = r._width * minGapX;
+                    position(r, currentX, 0, null, null, null);
+                    currentX += w;
+                }
+            });
+        },
+        animate() { if (!this.canvas || !document.body.contains(this.canvas)) return; if (this.needsLayout) { this.layout(); this.needsLayout = false; } this.draw(); this.animId = requestAnimationFrame(() => this.animate()); },
+        draw() { this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height); this.ctx.save(); this.ctx.translate(this.offset.x, this.offset.y); this.ctx.scale(this.zoom, this.zoom); this.nodes.forEach(n => { if (n.parentX !== null) { const isHoveredNode = this.hoverNode === n; const isParentHovered = this.hoverNode && this.hoverNode.id != null && n.parentId != null && String(this.hoverNode.id) === String(n.parentId); if (n.isPlaceholder && this.isAdmin && !this.isDragging && !isHoveredNode && !isParentHovered) return; let isHighlightedPath = false; if (this.hoverNode && this.hoverNode.id != null && n.id != null && (String(this.hoverNode.id) === String(n.id) || String(this.hoverNode.id) === String(n.parentId))) isHighlightedPath = true; this.ctx.beginPath(); this.ctx.moveTo(n.parentX, n.parentY); this.ctx.lineTo(n.x, n.y); if (isHighlightedPath) { this.ctx.strokeStyle = '#D4AF37'; this.ctx.lineWidth = 2; } else { this.ctx.strokeStyle = n.isPlaceholder ? '#222' : '#444'; this.ctx.lineWidth = 1; } this.ctx.setLineDash(n.isPlaceholder ? [5, 5] : []); this.ctx.stroke(); this.ctx.lineWidth = 1; } }); this.ctx.setLineDash([]); this.nodes.forEach(n => { if (n.isPlaceholder) { const isHoveredNode = this.hoverNode === n; const isParentHovered = this.hoverNode && this.hoverNode.id != null && n.parentId != null && String(this.hoverNode.id) === String(n.parentId); if (this.isAdmin && !this.isDragging && !isHoveredNode && !isParentHovered) return; this.ctx.beginPath(); this.ctx.arc(n.x, n.y, 15, 0, Math.PI * 2); this.ctx.strokeStyle = (isHoveredNode || isParentHovered) ? '#D4AF37' : '#333'; this.ctx.setLineDash([3, 3]); this.ctx.stroke(); this.ctx.setLineDash([]); this.ctx.fillStyle = isHoveredNode ? '#D4AF37' : '#888'; this.ctx.textAlign = 'center'; this.ctx.font = 'bold 16px Inter, sans-serif'; this.ctx.fillText('+', n.x, n.y + 6); return; } const isMe = state.user && n.id === state.user.id; if (this.hoverNode === n) { this.ctx.beginPath(); this.ctx.arc(n.x, n.y, 30, 0, Math.PI * 2); this.ctx.fillStyle = 'rgba(255, 215, 0, 0.1)'; this.ctx.fill(); } this.ctx.beginPath(); this.ctx.arc(n.x, n.y, 25, 0, Math.PI * 2); this.ctx.fillStyle = isMe ? '#FFD700' : '#1a1f26'; this.ctx.fill(); this.ctx.strokeStyle = isMe ? '#000' : '#444'; this.ctx.lineWidth = 2; this.ctx.stroke(); this.ctx.fillStyle = isMe ? '#000' : '#fff'; this.ctx.textAlign = 'center'; this.ctx.font = 'bold 10px Inter, sans-serif'; const name = (n.name || n.email.split('@')[0]).substring(0, 8); this.ctx.fillText(name, n.x, n.y + 4); }); this.ctx.restore(); }
+    }
+    window.showPayoutDetailsModal = function () {
+        const m = document.getElementById('modal-container');
+        const summary = state.walletSummary;
+        const isKo = state.currentLang === 'ko';
+
+        const d = (summary && summary.expected_distributions) ? summary.expected_distributions : { daily: 0, weekly: 0, monthly: 0 }
+        const sales = summary ? parseFloat(summary.accumulated_sales) : 0;
+
+        const isDailyQualified = sales >= 500;
+        const isStarQualified = sales >= 50000;
+        const isDirectorQualified = sales >= 500000;
+
+        m.innerHTML = `<div class="modal-backdrop">
+        <div class="modal-content" style="max-width:500px; padding:25px; border-radius:16px; background:var(--bg-primary);">
+            <h2 style="margin-bottom:20px;">${isKo ? '예상 지급액' : 'Expected Payouts'}</h2>
+            
+            <div style="display:flex; flex-direction:column; gap:15px;">
+                <!-- Daily -->
+                <div class="card" style="background:var(--bg-tertiary); padding:15px; border:1px solid ${isDailyQualified ? 'var(--accent-gold)' : 'transparent'} opacity:${isDailyQualified ? 1 : 0.6}" 
+                     onclick="closeModal()">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-weight:600;">☀️ ${isDailyQualified ? "" : "🔒 "}${isKo ? "일간" : "Daily"}</span>
+                        <span style="font-size:1.2rem; font-weight:bold; color:var(--accent-gold);">$${fmt(d.daily)}</span>
+                    </div>
+                    <div style="font-size:0.7rem; color:var(--text-secondary); margin-top:4px;">
+                        ${isKo ? "자격: 누적 매출 $500 이상" : "Req: $500+ Accumulated Sales"}
+                    </div>
+                </div>
+
+                <!-- Weekly -->
+                <div class="card" style="background:var(--bg-tertiary); padding:15px; border:1px solid ${isStarQualified ? 'var(--accent-gold)' : 'transparent'} opacity:${isStarQualified ? 1 : 0.6}" 
+                     onclick="closeModal()">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-weight:600;">📅 ${isStarQualified ? "" : "🔒 "}${isKo ? "주간" : "Weekly"}</span>
+                        <span style="font-size:1.2rem; font-weight:bold; color:var(--accent-gold);">$${fmt(d.weekly)}</span>
+                    </div>
+                    <div style="font-size:0.7rem; color:var(--text-secondary); margin-top:4px;">
+                        ${isKo ? "자격: Star 등급 (누적 50,000+)" : "Req: Star Rank ($50k+ sales)"}
+                    </div>
+                </div>
+
+                <!-- Monthly -->
+                <div class="card" style="background:var(--bg-tertiary); padding:15px; border:1px solid ${isDirectorQualified ? 'var(--accent-gold)' : 'transparent'} opacity:${isDirectorQualified ? 1 : 0.6}" 
+                     onclick="closeModal()">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-weight:600;">🗓️ ${isDirectorQualified ? "" : "🔒 "}${isKo ? "월간" : "Monthly"}</span>
+                        <span style="font-size:1.2rem; font-weight:bold; color:var(--accent-gold);">$${fmt(d.monthly)}</span>
+                    </div>
+                    <div style="font-size:0.7rem; color:var(--text-secondary); margin-top:4px;">
+                        ${isKo ? "자격: Director 등급 (누적 500,000+)" : "Req: Director Rank ($500k+ sales)"}
+                    </div>
+                </div>
+            </div>
+
+            <button class="btn-primary" style="width:100%; margin-top:25px;" onclick="closeModal()">Close</button>
+        </div>
+    </div>`;
+        m.classList.remove('hidden');
+    }
+
+    function showGuideModal() {
+        const lang = state.currentLang;
+        const m = document.getElementById('modal-container');
+        const isKo = lang === 'ko';
+        const html = `<div class="modal-backdrop">
+        <div class="modal-content" style="max-width:95%; width:600px; max-height:85vh; display:flex; flex-direction:column; padding:0; border-radius:20px; overflow:hidden; background:var(--bg-primary);">
+            <div style="padding:20px; border-bottom:1px solid var(--border-light); background:var(--bg-secondary); display:flex; justify-content:space-between; align-items:center;">
+                <h2 style="margin:0; font-size:1.3rem; color:var(--accent-gold);">${isKo ? '보상 가이드' : 'Incentive Guide'}</h2>
+                <button class="btn-secondary" onclick="closeModal()">&times;</button>
+            </div>
+            <div style="flex:1; overflow-y:auto; padding:20px; color:var(--text-primary); line-height:1.6;">
+                <p style="color:var(--text-secondary); margin-bottom:25px; font-size:0.95rem;">
+                    ${isKo ? 'TeloxLife 네트워크에서 성장하고 수익을 창출하는 방법을 알아보세요.' : 'Learn how to grow your network and earn rewards with TeloxLife.'}
+                </p>
+                
+                <div class="card card-glow" style="margin-bottom:20px; border-left:4px solid var(--accent-gold);">
+                    <h3 style="margin-bottom:12px; display:flex; align-items:center; gap:10px;">
+                        <span style="font-size:1.5rem;">💎</span> ${isKo ? '1. 인센티브 포인트 적립' : '1. Incentive Points'}
+                    </h3>
+                    <div style="display:flex; flex-direction:column; gap:8px; font-size:0.9rem;">
+                        <p>${isKo ? '구매 금액의 100%가 인센티브 포인트로 즉시 적립됩니다.' : '100% of your purchase amount is awarded as Incentive Points.'}</p>
+                        <div style="background:var(--bg-tertiary); padding:10px; border-radius:8px; text-align:center; font-weight:600; color:var(--accent-gold);">$1,000 Purchase = 1,000 Points</div>
+                    </div>
+                </div>
+
+                <div class="card" style="margin-bottom:20px; border-left:4px solid var(--accent-green);">
+                    <h3 style="margin-bottom:12px; display:flex; align-items:center; gap:10px;">
+                        <span style="font-size:1.5rem;">💰</span> ${isKo ? '2. 지급 일정' : '2. Payment Schedule'}
+                    </h3>
+                    <div style="display:flex; flex-direction:column; gap:12px; font-size:0.9rem;">
+                        <div style="margin-top:0px;">
+                            <ul style="padding-left:20px; margin:0;">
+                                <li>${isKo ? '데일리 보너스: 다음 날 지급' : 'Daily Bonus: Next day'}</li>
+                                <li>${isKo ? '주간 보너스 (스타): 매주 화요일 지급' : 'Weekly Bonus (Stars): Tuesdays'}</li>
+                                <li>${isKo ? '월간 보너스 (이사 이상): 매월 28일 지급' : 'Monthly Bonus (Director+): 28th of each month'}</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card" style="margin-bottom:20px;">
+                    <h3 style="margin-bottom:12px; display:flex; align-items:center; gap:10px;">
+                        <span style="font-size:1.5rem;">🚀</span> ${isKo ? '3. 네트워크 성장' : '3. Network Growth'}
+                    </h3>
+                    <ul style="padding-left:20px; font-size:0.9rem; display:flex; flex-direction:column; gap:10px;">
+                        <li><b>${isKo ? '회원 초대:' : 'Invite Members:'}</b> ${isKo ? '네트워크 트리의 빈 자리( "+" 표시)를 클릭하여 새로운 회원을 초대하세요.' : 'Click the "+" icon on empty legs in the Network tree to invite new members.'}</li>
+                        <li><b>${isKo ? '고유 ID:' : 'Unique ID:'}</b> ${isKo ? '가입 시 부여된 Telox ID가 귀하의 고유 추천 코드입니다.' : 'Your Telox ID is your unique referral code.'}</li>
+                    </ul>
+                </div>
+
+                <div class="card" style="margin-bottom:20px; border-left:4px solid var(--accent-gold);">
+                    <h3 style="margin-bottom:12px; display:flex; align-items:center; gap:10px;">
+                        <span style="font-size:1.5rem;">⭐</span> ${isKo ? '4. 직급 보너스' : '4. Rank Bonuses'}
+                    </h3>
+                    <div style="font-size:0.85rem; display:flex; flex-direction:column; gap:15px;">
+                        <div style="background:rgba(255,215,0,0.05); padding:12px; border-radius:10px; border:1px dashed var(--accent-gold); margin-bottom:10px;">
+                            <div style="font-weight:600; margin-bottom:5px;">${isKo ? '🔄 Recursive Rewarding 시스템:' : '🔄 Recursive Rewarding System:'}</div>
+                            <ul style="padding-left:18px; margin:0;">
+                                <li><b>General:</b> ${isKo ? '170% 수익 한도 ($3,000 이상 구매 시 200%)' : '170% Payout Cap (200% for $3,000+ purchase)'}</li>
+                                <li><b>Star (1/2/3):</b> ${isKo ? '200% 수익 한도' : '200% Payout Cap'}</li>
+                                <li><b>Director+:</b> ${isKo ? '300% 수익 한도' : '300% Payout Cap'}</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <div style="font-weight:600; margin-bottom:12px; color:var(--accent-gold);">${isKo ? '직급별 자격 요건 및 수당:' : 'Rank Qualifications & Rewards:'}</div>
+                            <div style="display:flex; flex-direction:column; gap:12px;">
+                                <div style="border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:8px;">
+                                    <b style="color:var(--accent-gold);">1 Star</b><br>
+                                    ${isKo ? '• 자신과 모든 휘하의 누적 매출 $50,000 이상<br>• 자신의 누적 매출 $3,000 이상<br>• 직급 수당 매출의 7%' : '• Total accumulated sales from self and all legs $50,000 plus<br>• Sales from self $3,000 plus<br>• Ranking rewards 7% of new sales'}
+                                </div>
+                                <div style="border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:8px;">
+                                    <b style="color:var(--accent-gold);">2 Star</b><br>
+                                    ${isKo ? '• 자신과 모든 휘하의 누적 매출 $100,000 이상<br>• 자신의 누적 매출 $3,000 이상<br>• 직급 수당 매출의 5%' : '• Total accumulated sales from self and all legs $100,000 plus<br>• Sales from self $3,000 plus<br>• Ranking rewards 5% of new sales'}
+                                </div>
+                                <div style="border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:8px;">
+                                    <b style="color:var(--accent-gold);">3 Star</b><br>
+                                    ${isKo ? '• 자신과 모든 휘하의 누적 매출 $250,000 이상<br>• 자신의 누적 매출 $3,000 이상<br>• 직급 수당 매출의 4%' : '• Total accumulated sales from self and all legs $250,000 plus<br>• Sales from self $3,000 plus<br>• Ranking rewards 4% of new sales'}
+                                </div>
+                                <div style="border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:8px;">
+                                    <b style="color:var(--accent-gold);">Director (이사)</b><br>
+                                    ${isKo ? '• 자신과 모든 휘하의 누적 매출 $500,000 이상<br>• 자신의 누적 매출 $10,000 이상<br>• 직급 수당 매출의 7%' : '• Total accumulated sales from self and all legs $500,000 plus<br>• Sales from self $10,000 plus<br>• Ranking rewards 7% of new sales'}
+                                </div>
+                                <div style="border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:8px;">
+                                    <b style="color:var(--accent-gold);">Master (상임이사)</b><br>
+                                    ${isKo ? '• 자신과 모든 휘하의 누적 매출 $25,000,000 이상<br>• 자신의 누적 매출 $10,000 이상<br>• 직급 수당 매출의 4%' : '• Total accumulated sales from self and all legs $25,000,000 plus<br>• Sales from self $10,000 plus<br>• Ranking rewards 4% of new sales'}
+                                </div>
+                                <div style="border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:8px;">
+                                    <b style="color:var(--accent-gold);">Globalist (글로벌이사)</b><br>
+                                    ${isKo ? '• 자신과 모든 휘하의 누적 매출 $100,000,000 이상<br>• 자신의 누적 매출 $10,000 이상<br>• 직급 수당 매출의 3%' : '• Total accumulated sales from self and all legs $100,000,000 plus<br>• Sales from self $10,000 plus<br>• Ranking rewards 3% of new sales'}
+                                </div>
+                            </div>
+                            <div style="font-size:0.75rem; color:var(--accent-red); margin-top:10px; font-weight:600;">* ${isKo ? '스타 이상: 소실적(작은 다리) 30% 이상 필수' : 'Star+: Min 30% Leg Balance required'}</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="text-align:center; padding:20px 0;">
+                    <a href="/incentive_guide.html" target="_blank" class="btn-outline" style="text-decoration:none; display:inline-flex; align-items:center; gap:8px;">
+                        <span>📥</span> ${isKo ? '가이드 보기 / 인쇄' : 'View / Print Guide'}
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>`;
+
+        m.innerHTML = html;
+        m.classList.remove('hidden');
+    }
+    async function renderStore(c) {
+        c.innerHTML = '<div class="view-title">' + t('navStore') + '</div>';
+        if (getCartCount() > 0) { c.innerHTML += '<div class="cart-float-bar" onclick="closeModal()")><span>🛒 ' + getCartCount() + ' items</span><span>$' + fmt(getCartTotal()) + ' → ' + t('viewCart') + '</span></div>'; }
+        try {
+            const products = await apiCall('/api/products', 'GET');
+            products.forEach(p => {
+                const inCart = state.cart.find(x => x.product_id === p.id);
+                c.innerHTML += '<div class="product-card" style="cursor:pointer" onclick="closeModal()")>' +
+                    '<div class="product-img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="36" height="36"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z/"></svg></div>' +
+                    '<div class="product-info">' +
+                    '<div class="product-name">' + p.name_en + '</div>' +
+                    '<div class="product-desc">' + p.description + '</div>' +
+                    '<div class="product-price">$' + fmt(p.price) + '</div>' +
+                    '<div class="product-actions" style="display:flex; gap:10px; align-items:center;">' +
+                    '<input type="number" id="qty-' + p.id + '" value="1" min="1" class="product-qty-input" onclick="closeModal()">' +
+                    '<button class="add-cart-btn' + (inCart ? ' in-cart' : '') + '" style="flex:1" onclick="closeModal()">' + (inCart ? t('inCart') : t('addToCart')) + '</button>' +
+                    '</div>' +
+                    '</div>' +
+                    '</div>';
+            });
+        } catch (e) { c.innerHTML += '<div class="card" style="text-align:center">Unable to load products.</div>'; }
+    }
+    window._products = []; async function addToCartById(pid, qty = 1) { if (!state.user) { showModal('login'); return; } if (!window._products.length) { try { window._products = await apiCall('/api/products', 'GET') } catch (e) { return } } const p = window._products.find(x => x.id === pid); if (p) addToCart(p, qty); navigateTo('store'); }
+    function renderCart(c) {
+        if (!state.cart.length) { c.innerHTML = '<div class="view-title">🛒 Cart</div><div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48"><circle cx="9" cy="21" r="1/"><circle cx="20" cy="21" r="1/"><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6/"></svg><p>' + t('cartEmpty') + '</p><button class="btn-primary" style="margin-top:20px" onclick="closeModal()")>' + t('continueShopping') + '</button>'; }
+        async function doCheckout() { if (!state.user) { showModal('login'); return; } if (!state.cart.length) { showToast(t('cartEmpty')); return; } showConfirmModal(t('checkout'), 'Total: $' + fmt(getCartTotal()) + '\nYou will earn ≈' + fmt(getCartTotal() * 1.0) + ' Points', async () => { if (_actionLock) return; _actionLock = true; try { const items = state.cart.map(c => ({ product_id: c.product_id, quantity: c.quantity })); const res = await apiCall('/api/orders/checkout', 'POST', { items }); state.cart = []; saveCart(); state.user = await apiCall('/api/auth/me', 'GET'); showOrderSuccess(res); } catch (e) { showToast(e.message); } finally { _actionLock = false; } }); }
+        function showOrderSuccess(res) { const root = document.getElementById('app-root'); root.innerHTML = '<div class="container fade-in"><div class="order-success"><div class="checkmark">✓</div><h2 style="color:var(--accent-green);margin-bottom:8px">' + t('orderSuccess') + '</h2><p style="color:var(--text-secondary);margin-bottom:24px">Thank you for your purchase!</p></div><div class="card card-glow"><div class="cart-total-row"><span class="cart-total-label">' + t('orderTotal') + '</span><span class="cart-total-value">$' + fmt(res.total_amount) + '</span></div><div class="cart-total-row"><span class="cart-total-label">' + t('pointsEarned') + '</span><span class="cart-total-value" style="color:var(--accent-gold)">+' + fmt(res.points_earned) + ' Pts</span></div>' + (res.new_balance ? '<div class="cart-total-row" style="border-top:1px solid var(--border-light);padding-top:10px;margin-top:6px"><span class="cart-total-label">Cash Wallet</span><span class="cart-total-value">$' + fmt(res.new_balance.cash_wallet) + '</span></div><div class="cart-total-row"><span class="cart-total-label">Rank</span><span class="rank-badge">' + res.new_balance.rank + '</span></div>' : '') + '</div><div style="display:flex;gap:8px;margin-top:16px"><button class="btn-primary" style="flex:1;padding:12px" onclick="closeModal()")>' + t('continueShopping') + '</button></div></div>'; }
+
+        async function renderWallet(c) {
+            if (!state.user) {
+                c.innerHTML = '<div class="view-title">' + t('navWallet') + '</div><div class="card" style="text-align:center"><p style="color:var(--text-secondary)">Log in to view your wallet</p><button class="btn-primary" style="margin-top:12px" onclick="closeModal()")>' + t('login') + '</button></div>';
+                return;
+            } try {
+                const u = await apiCall('/api/wallet/summary', 'GET');
+                const txns = await apiCall('/api/wallet/transactions', 'GET');
+                const isKo = state.currentLang === 'ko';
+                const isEligible = !u.is_in_probation;
+                const cashWallet = u.cash_wallet;
+                const fee = cashWallet * 0.05;
+                const available = Math.max(0, cashWallet - fee);
+
+                let walletHtml = '<div class="view-title">' + t('navWallet') + '</div>' +
+                    '<div class="card card-glow">' +
+                    '<div class="balance-label">' + t('cashWallet') + '</div>' +
+                    '<div class="wallet-balance">$' + fmt(u.cash_wallet) + '</div>' +
+                    '<div style="margin-top:20px; padding-top:15px; border-top:1px solid var(--border-light);">' +
+                    '<div style="display:flex; justify-content:space-between; margin-bottom:10px;">' +
+                    '<span>' + (isKo ? '출금 가능액 (수수료 5% 공제 후)' : 'Cash Out Available (after 5% fee)') + ':</span>' +
+                    '<b style="color:var(--accent-gold);">$' + fmt(available) + '</b>' +
+                    '</div>' +
+                    (!isEligible ? '<div style="color:var(--accent-red); font-size:0.85rem; margin-bottom:10px;">* ' + (isKo ? '첫 매출 후 14일 경과 시 출금 가능합니다.' : 'Available 14 days after your first purchase.') + '</div>' : '') +
+                    '<button class="btn-primary" style="width:100%; padding:12px;" ' + ((!isEligible || cashWallet <= 0) ? 'disabled' : '') + ' onclick="closeModal()">' + (isKo ? '출금 요청하기' : 'Request Cash Out') + '</button>' +
+                    '</div>' +
+                    '</div>' +
+                    '<div class="balance-grid">' +
+                    '<div class="balance-card"><div class="balance-label">' + t('teloxCoins') + '</div><div class="balance-value" style="color:var(--accent-gold)">' + fmt(u.telox_coins, 2) + '</div></div>' +
+                    '<div class="balance-card"><div class="balance-label">' + t('cashAccumulated') + '</div><div class="balance-value" style="color:var(--accent-green)">$' + fmt(u.accumulated_income) + '</div></div>' +
+                    '</div>' +
+                    '<div class="card">' +
+                    '<div class="section-title">' + t('transactionHistory') + '</div>' +
+                    '<div id="wallet-tx-list" style="margin-top:10px;"></div>' +
+                    '</div>';
+                c.innerHTML = walletHtml;
+
+                const txList = document.getElementById('wallet-tx-list');
+                if (txns.length === 0) {
+                    txList.innerHTML = `<div style="text-align:center; color:var(--text-secondary); padding:20px;">${t('noTransactions')}</div>`;
+                } else {
+                    let txHtml = '<div style="display:flex; flex-direction:column; gap:8px;">';
+                    txns.forEach(tx => {
+                        const info = txIcon(tx.tx_type);
+                        const isPos = ['COMMISSION', 'POINTS_EARNED', 'DIVIDEND', 'COIN_AIRDROP', 'DAILY_BONUS'].includes(tx.tx_type);
+                        const isPoints = tx.tx_type === 'POINTS_EARNED';
+                        const isCoins = tx.tx_type === 'COIN_AIRDROP';
+                        const isPurchase = tx.tx_type === 'PURCHASE';
+
+                        let amountDisplay = '';
+                        if (isPoints) {
+                            amountDisplay = (isPos ? '+' : '') + fmt(Math.abs(tx.amount), 0) + ' Pts';
+                        } else if (isCoins) {
+                            amountDisplay = (isPos ? '+' : '') + fmt(Math.abs(tx.amount), 2) + ' Coins';
+                        } else {
+                            amountDisplay = (isPos ? '+' : '') + '$' + fmt(Math.abs(tx.amount), 2);
+                        }
+
+                        txHtml += `<div class="card" style="padding:10px; margin:0; display:flex; justify-content:space-between; align-items:center;">
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <div class="tx-icon ${info.cls}">${info.icon}</div>
+                        <div>
+                            <div style="font-weight:600; font-size:0.85rem;">${txLabel(tx.tx_type)}</div>
+                            <div style="font-size:0.7rem; color:var(--text-secondary)">${new Date(tx.created_at).toLocaleString()}</div>
+                        </div>
+                    </div>
+                    <div style="text-align:right; font-weight:600; color:var(--accent-${isPurchase ? 'red' : 'green'})">${amountDisplay}</div>
+                </div>`;
+                    });
+                    txHtml += '</div>';
+                    txList.innerHTML = txHtml;
+                }
+            } catch (e) { showToast(t('unableToLoadWallet')); }
+        } function txIcon(type) { switch (type) { case 'PURCHASE': return { icon: '🛒', cls: 'purchase' } case 'POINTS_EARNED': return { icon: '⭐', cls: 'points' } case 'COIN_AIRDROP': return { icon: '🪙', cls: 'commission' } case 'COMMISSION': case 'DIVIDEND': return { icon: '💰', cls: 'commission' } case 'LOGIN': case 'LOGOUT': return { icon: '👤', cls: 'login' } default: return { icon: '📋', cls: 'other' } } }
+        function txLabel(type) { switch (type) { case 'PURCHASE': return 'Purchase'; case 'POINTS_EARNED': return 'Points Earned'; case 'COIN_AIRDROP': return 'TeloX Airdrop'; case 'COMMISSION': return 'Network Commission'; case 'DIVIDEND': return 'Dividend'; case 'LOGIN': return 'Login'; case 'LOGOUT': return 'Logout'; case 'SIGNUP': return 'Sign Up'; case 'PASSWORD_RESET': return 'Password Reset'; default: return type; } }
+        function viewProduct(id) { state.selectedProductId = id; navigateTo('product-detail'); }
+        async function renderProductDetail(c) {
+            if (!state.selectedProductId) { c.innerHTML = '<div class="card" style="text-align:center">Product not found.</div>'; return; }
+            try {
+                const products = await apiCall('/api/products', 'GET');
+                const p = products.find(x => x.id === state.selectedProductId);
+                if (!p) { c.innerHTML = '<div class="card" style="text-align:center">Product not found.</div>'; return; }
+                const inCart = state.cart.find(x => x.product_id === p.id);
+                c.innerHTML = `
+            <div class="view-title">${p.name_en}</div> 
+            <div class="card card-glow" style="text-align:center; padding:30px;"> 
+                <div style="width:120px; height:120px; background:var(--bg-tertiary); border-radius:20px; margin:0 auto 20px; display:flex; align-items:center; justify-content:center;"> 
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="64" height="64"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z/"></svg> 
+                </div> 
+                <h2 style="margin-bottom:10px; color:var(--accent-gold)">${p.name_en}</h2> 
+                <p style="color:var(--text-secondary); line-height:1.6; margin-bottom:25px; font-size:1.1rem;">${p.description}</p> 
+                <div style="font-size:2rem; font-weight:700; margin-bottom:30px;">$${fmt(p.price)}</div> 
+                
+                <div style="display:flex; gap:10px; max-width:300px; margin: 0 auto 20px; align-items:center;">
+                    <input type="number" id="detail-qty" value="1" min="1" class="product-qty-input" style="width:70px; padding:12px; font-size:1.1rem;">
+                    <button class="btn-primary" style="flex:1; padding:15px; font-size:1.1rem;" onclick="closeModal()"> 
+                        ${inCart ? t('inCart') : t('addToCart')} 
+                    </button> 
+                </div>
+
+                <div style="margin-top:20px;"> 
+                    <button class="btn-outline" style="width:100%; max-width:300px; padding:12px;" onclick="closeModal()")>← Back to Products</button> 
+                </div> 
+            </div>`;
+            } catch (e) { c.innerHTML = '<div class="card" style="text-align:center">Unable to load product details.</div>'; }
+        }
+        document.addEventListener('DOMContentLoaded', async () => { document.querySelectorAll('.nav-item').forEach(item => { item.addEventListener('click', () => { navigateTo(item.dataset.target); }); }); if (state.token) { try { await fetchCurrentUser() } catch (e) { localStorage.removeItem('telox_token'); state.token = null; } } if (window.location.pathname === '/register') showModal('register'); else if (state.user) navigateTo('dashboard'); else { state.currentView = 'dashboard'; renderView('dashboard'); } updateAuthUI(); });
+        async function renderAdmin(c) {
+            if (!isAdmin(state.user)) { c.innerHTML = '<div class="card" style="text-align:center">Unauthorized</div>'; return; } c.innerHTML = '<div class="view-title">' + t('adminDashboard') + '</div><div id="admin-content">Fetching dashboard...</div>'; try {
+                const stats = await apiCall('/api/admin/stats', 'GET'); console.log('Admin stats loaded:', stats); c.innerHTML = `<div class="view-title">Admin Dashboard</div>`;
+
+                window.showAdminList = async function (type, subType) {
+                    const m = document.getElementById('modal-container');
+                    m.innerHTML = `<div class="modal-backdrop"><div class="modal-content" style="max-height:85vh; overflow-y:auto; width:95%; max-width:1000px; padding:15px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; background:var(--bg-secondary); padding:10px 0; z-index:10; border-bottom:1px solid var(--border-light);">
+            <h2 id="admin-list-title">Loading...</h2>
+            <button class="icon-btn" onclick="closeModal()">&times;</button>
+        </div>
+        <div id="admin-list-content" style="margin-top:15px;">Fetching data...</div>
+    </div></div>`;
+                    m.classList.remove('hidden');
+                    const content = document.getElementById('admin-list-content');
+                    const title = document.getElementById('admin-list-title');
+                    try {
+                        let html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse: collapse; font-size:0.8rem; text-align:left;">';
+                        if (type === 'users') {
+                            title.innerHTML = `${t('memberManagement')} <button class="btn-primary" style="font-size:0.7rem; margin-left:15px; padding:4px 8px;" onclick="closeModal()">+ ${t('addNewMember')}</button>`;
+                            const data = await apiCall('/api/admin/users', 'GET');
+                            html += `<tr style="border-bottom: 1px solid var(--border-light); color:var(--text-secondary);"><th style="padding:8px;">${t('userCol')}</th><th style="padding:8px;">${t('statusCol')}</th><th style="padding:8px;">${t('cashCol')}</th><th style="padding:8px;">${'Points'}</th><th style="padding:8px; text-align:right;">${t('actionsCol')}</th></tr>`;
+                            if (Array.isArray(data)) {
+                                data.forEach(u => {
+                                    const uColor = u.status === 'deleted' ? 'var(--accent-red)' : 'var(--accent-green)';
+                                    html += `<tr style="border-bottom: 1px solid var(--border-light); ${u.status === 'deleted' ? 'opacity:0.6' : ''}">
+                        <td style="padding:8px;">
+                            <div style="font-weight:600;">${u.full_name || 'No Name'}</div>
+                            <div style="font-size:0.7rem; color:var(--text-secondary)">${u.email} | ID: ${u.telox_id}</div>
+                        </td>
+                        <td style="padding:8px;"><span style="color:${uColor} font-size:0.7rem; border:1px solid ${uColor} padding:2px 4px; border-radius:4px;">${u.status.toUpperCase()}</span></td>
+                        <td style="padding:8px;">$${fmt(u.cash_wallet)}</td>
+                        <td style="padding:8px;">$${fmt(u.accumulated_income || 0)}</td>
+                        <td style="padding:8px; text-align:right;">
+                            <button class="btn-outline" style="padding:4px 8px; font-size:0.7rem;" onclick="closeModal()")>${t('edit')}</button>
+                        </td>
+                    </tr>`;
+                                });
+                            }
+                        } else if (type === 'sales') {
+                            title.textContent = 'Order Management';
+                            const data = await apiCall('/api/admin/orders', 'GET');
+                            html += '<tr style="border-bottom: 1px solid var(--border-light); color:var(--text-secondary);"><th style="padding:8px;">User</th><th style="padding:8px;">Amount</th><th style="padding:8px;">Status</th><th style="padding:8px; text-align:right;">Actions</th></tr>';
+                            if (Array.isArray(data)) {
+                                data.forEach(o => {
+                                    const statuses = ['PENDING', 'COMPLETED', 'CANCELLED', 'DELIVERED'];
+                                    let opts = '';
+                                    statuses.forEach(s => opts += `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`);
+                                    html += `<tr style="border-bottom: 1px solid var(--border-light);">
+                        <td style="padding:8px;">${o.user_email}<div style="font-size:0.6rem; color:var(--text-secondary)">${new Date(o.created_at).toLocaleString()}</div></td>
+                        <td style="padding:8px;">$${fmt(o.total_amount)}</td>
+                        <td style="padding:8px;">
+                            <select onchange="updateOrderStatus('${o.id}', this.value)" style="background:var(--bg-tertiary); color:white; border:1px solid var(--border-light); border-radius:4px; font-size:0.7rem; padding:2px 4px;">
+                                ${opts}
+                            </select>
+                        </td>
+                        <td style="padding:8px; text-align:right;">
+                            <button class="btn-outline" style="padding:4px 8px; font-size:0.7rem;" onclick="closeModal()")>Details</button>
+                        </td>
+                    </tr>`;
+                                });
+                            }
+                        } else if (type === 'points' || type === 'dividends' || type === 'all_tx' || type === 'coin_airdrop') {
+                            title.textContent = type === 'points' ? 'Points Ledger' : (type === 'dividends' ? 'Dividend Ledger' : (type === 'coin_airdrop' ? 'TeloX Coin Distributions' : 'Transaction Audit'));
+                            let ep = '/api/admin/transactions';
+                            let body = null;
+                            if (type === 'points') body = { tx_type: 'POINTS_EARNED' }
+                            else if (type === 'dividends') body = { tx_type: 'DIVIDEND_ALL' }
+                            else if (type === 'coin_airdrop') body = { tx_type: 'COIN_AIRDROP' }
+                            const data = await apiCall(ep, 'POST', body);
+                            if (Array.isArray(data)) {
+                                if (type === 'dividends') {
+                                    html += '<tr style="border-bottom: 1px solid var(--border-light); color:var(--text-secondary);"><th style="padding:8px;">Recipient</th><th style="padding:8px;">Type</th><th style="padding:8px;">Source / Calculation</th><th style="padding:8px;">Net</th><th style="padding:8px;">Date</th><th style="padding:8px; text-align:right;">Actions</th></tr>';
+                                    data.forEach(tx => {
+                                        console.log("Tx:", tx);
+                                        const typeLabel = tx.tx_type === 'COMMISSION' ? '✉ Commission' : (tx.tx_type === 'DAILY_BONUS' ? '☀️ Daily Bonus' : '🧬 Other');
+                                        const typeColor = tx.tx_type === 'COMMISSION' ? 'var(--accent-green)' : 'var(--accent-gold)';
+                                        const dateStr = tx.created_at ? new Date(tx.created_at).toLocaleString() : '';
+                                        html += `<tr style="border-bottom: 1px solid var(--border-light);"> 
+                            <td style="padding:8px;"><div style="font-weight:600;">${tx.user_email}</div></td> 
+                            <td style="padding:8px;"><span style="font-size:0.7rem; color:${typeColor} font-weight:600;">${typeLabel}</span></td>
+                            <td style="padding:8px;"><div style="font-size:0.7rem; color:var(--text-secondary); max-width:350px; word-wrap:break-word;">${tx.description}</div></td>
+                            <td style="padding:8px; color:var(--accent-green); font-weight:600; white-space:nowrap;">+$${fmt(Math.abs(tx.amount))}</td> 
+                            <td style="padding:8px; font-size:0.65rem; color:var(--text-secondary); white-space:nowrap;">${dateStr}</td>
+                            <td style="padding:8px; text-align:right;"> 
+                                <button class="btn-outline" style="padding:4px 8px; font-size:0.7rem;" onclick="closeModal()")>${t('edit')}</button> 
+                            </td> 
+                        </tr>`;
+                                    });
+                                } else {
+                                    html += '<tr style="border-bottom: 1px solid var(--border-light); color:var(--text-secondary);"><th style="padding:8px;">User</th><th style="padding:8px;">Type</th><th style="padding:8px;">Amount</th><th style="padding:8px;">Date</th><th style="padding:8px; text-align:right;">Actions</th></tr>';
+                                    data.forEach(tx => {
+                                        console.log("Tx:", tx);
+                                        const pos = ['COMMISSION', 'POINTS_EARNED', 'DIVIDEND', 'COIN_AIRDROP'].includes(tx.tx_type);
+                                        const isPoints = tx.tx_type === 'POINTS_EARNED';
+                                        const isCoins = tx.tx_type === 'COIN_AIRDROP';
+                                        const dateStr = tx.created_at ? new Date(tx.created_at).toLocaleString() : '';
+                                        html += `<tr style="border-bottom: 1px solid var(--border-light);"> 
+                            <td style="padding:8px;">${tx.user_email}<div style="font-size:0.65rem; color:var(--text-secondary)">${tx.description}</div></td> 
+                            <td style="padding:8px; font-size:0.7rem;">${tx.tx_type}</td> 
+                            <td style="padding:8px; color:var(--accent-${pos ? 'green' : 'red'})">${pos ? '+' : '-'}${isPoints || isCoins ? '' : '$'}${fmt(Math.abs(tx.amount), isPoints ? 0 : 2)} ${isPoints ? 'Pts' : (isCoins ? 'Coins' : '')}</td> 
+                            <td style="padding:8px; font-size:0.65rem; color:var(--text-secondary); white-space:nowrap;">${dateStr}</td>
+                            <td style="padding:8px; text-align:right;"> 
+                                <button class="btn-outline" style="padding:4px 8px; font-size:0.7rem;" onclick="closeModal()")>${t('edit')}</button> 
+                            </td> 
+                        </tr>`;
+                                    });
+                                }
+                            }
+                        } else if (type === 'audit') {
+                            title.textContent = 'Admin Audit Logs';
+                            const data = await apiCall('/api/admin/audit-logs', 'GET');
+                            html += '<tr style="border-bottom: 1px solid var(--border-light); color:var(--text-secondary);"><th style="padding:8px;">Admin</th><th style="padding:8px;">Target</th><th style="padding:8px;">Action</th><th style="padding:8px;">Date</th></tr>';
+                            if (Array.isArray(data)) {
+                                data.forEach(l => {
+                                    html += `<tr style="border-bottom: 1px solid var(--border-light);">
+                        <td style="padding:8px; font-size:0.7rem;">${l.admin_email}</td>
+                        <td style="padding:8px;">
+                            <div style="font-weight:600;">${l.target_type}</div>
+                            <div style="font-size:0.6rem; color:var(--text-secondary)">ID: ${l.target_id}</div>
+                        </td>
+                        <td style="padding:8px;">
+                            <div style="color:var(--accent-gold)">${l.action}</div>
+                            <div style="font-size:0.6rem; color:var(--text-secondary)">${l.new_value.substring(0, 50)}...</div>
+                        </td>
+                        <td style="padding:8px; font-size:0.7rem;">${new Date(l.created_at).toLocaleString()}</td>
+                    </tr>`;
+                                });
+                            }
+                        }
+                        html += '</table></div>';
+                        content.innerHTML = html;
+                    } catch (e) {
+                        content.innerHTML = 'Error loading data: ' + e.message;
+                    }
+                }
+
+                window.editAdminTx = function (txStr, originalType) { const tx = JSON.parse(decodeURIComponent(txStr)); const m = document.getElementById('modal-container'); m.innerHTML = '<div class="modal-backdrop"><div class="modal-content" style="max-height: 85vh; overflow-y: auto; padding-bottom: 20px;"> <h2>Edit Transaction</h2> <p style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:15px;">Target: ' + tx.user_email + '</p> <form id="edit-tx-form"> <label style="font-size:0.8rem; color:var(--text-secondary)">Amount</label> <input type="number" id="edit-tx-amount" value="' + tx.amount + '" step="0.01" required style="margin-bottom:15px;"> <label style="font-size:0.8rem; color:var(--text-secondary)">Description / Reason for Change</label> <input type="text" id="edit-tx-desc" value="' + (tx.description || '') + '" required style="margin-bottom:20px;"> <button type="submit" class="btn-primary" style="width:100%;">' + t('update') + '</button> </form> <button class="modal-close" onclick="closeModal()">&times;</button> </div></div>'; m.classList.remove('hidden'); document.getElementById('edit-tx-form').onsubmit = async (e) => { e.preventDefault(); const btn = e.target.querySelector("button[type='submit']"); withLock(btn, async () => { const data = { amount: parseFloat(document.getElementById('edit-tx-amount').value), description: document.getElementById('edit-tx-desc').value } try { await apiCall('/api/admin/transactions/' + tx.id, 'POST', data); showToast('Correction Saved & Logged'); closeModal(); showAdminList(originalType); } catch (err) { showToast(err.message); } }); } }
+
+                window.showAdminOrderDetail = async function (orderId) {
+                    const m = document.getElementById('modal-container');
+                    m.innerHTML = `<div class="modal-backdrop"><div class="modal-content" style="max-height:90vh; width:95%; max-width:900px; padding:0; overflow:hidden; border-radius:20px; border:1px solid rgba(255,255,255,0.1); background:var(--bg-primary);">
+        <div style="padding:20px 25px; border-bottom:1px solid var(--border-light); background:var(--bg-secondary); display:flex; justify-content:space-between; align-items:center;">
+            <div style="display:flex; align-items:center; gap:12px;">
+                <div style="width:40px; height:40px; background:var(--accent-gold); border-radius:10px; display:flex; align-items:center; justify-content:center; color:black; font-size:1.2rem;">📦</div>
+                <div>
+                    <h2 style="margin:0; font-size:1.2rem;">Order Details</h2>
+                    <div style="font-size:0.7rem; color:var(--text-secondary); margin-top:2px;">ID: ${orderId}</div>
+                </div>
+            </div>
+            <button class="icon-btn" onclick="closeModal()">&times;</button>
+        </div>
+        <div id="order-detail-content" style="padding:25px; overflow-y:auto; max-height:calc(90vh - 80px);">
+            <div style="text-align:center; padding:40px;">
+                <div class="loader" style="margin:0 auto 15px;"></div>
+                <div style="color:var(--text-secondary)">Loading comprehensive order data...</div>
+            </div>
+        </div>
+    </div></div>`;
+                    m.classList.remove('hidden');
+
+                    try {
+                        const o = await apiCall(`/api/admin/orders/${orderId}`, 'GET');
+
+                        let itemsHtml = '';
+                        if (o.items && o.items.length) {
+                            o.items.forEach(it => {
+                                itemsHtml += `<div style="display:flex; justify-content:space-between; padding:12px; background:rgba(255,255,255,0.02); border-radius:10px; margin-bottom:8px; border:1px solid rgba(255,255,255,0.05);">
+                    <div>
+                        <div style="font-weight:600; color:var(--accent-gold);">${it.product_name}</div>
+                        <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:4px;">Quantity: ${it.quantity} &times; $${fmt(it.unit_price)}</div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div style="font-weight:700; font-size:1rem;">$${fmt(it.subtotal)}</div>
+                    </div>
+                </div>`;
+                            });
+                        } else {
+                            itemsHtml = '<div style="text-align:center; padding:20px; background:rgba(255,255,255,0.02); border-radius:10px; color:var(--text-secondary); font-style:italic;">No items found in this order.</div>';
+                        }
+
+                        let txHtml = '';
+                        if (o.transactions && o.transactions.length) {
+                            o.transactions.forEach(tx => {
+                                const isPos = ['COMMISSION', 'POINTS_EARNED', 'DIVIDEND', 'COIN_AIRDROP', 'PURCHASE'].includes(tx.type);
+                                const icon = getTxTypeIcon(tx.type);
+                                const typeColor = tx.type === 'COMMISSION' ? 'var(--accent-green)' : (tx.type === 'DIVIDEND' ? 'var(--accent-gold)' : 'var(--text-primary)');
+
+                                txHtml += `<div style="padding:15px; background:rgba(255,255,255,0.03); border-radius:12px; margin-bottom:10px; border:1px solid rgba(255,255,255,0.05);">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+                        <div style="display:flex; gap:12px; align-items:center;">
+                            <div style="width:36px; height:36px; background:rgba(255,255,255,0.05); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:1.1rem;">${icon}</div>
+                            <div>
+                                <div style="font-size:0.85rem; font-weight:600;">${tx.recipient}</div>
+                                <div style="font-size:0.7rem; color:${typeColor} font-weight:700; letter-spacing:0.5px; margin-top:2px;">${tx.type}</div>
+                            </div>
+                        </div>
+                        <div style="text-align:right;">
+                            <div style="font-weight:800; font-size:1rem; color:var(--accent-${isPos ? 'green' : 'red'})">${isPos ? '+' : '-'}$${fmt(Math.abs(tx.amount))}</div>
+                            <div style="font-size:0.6rem; color:var(--text-secondary); margin-top:4px;">${new Date(tx.created_at).toLocaleTimeString()}</div>
+                        </div>
+                    </div>
+                    <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:10px; border-top:1px solid rgba(255,255,255,0.05); padding-top:8px; line-height:1.4;">${tx.description}</div>
+                </div>`;
+                            });
+                        } else {
+                            txHtml = '<div style="text-align:center; padding:30px; background:rgba(255,255,255,0.02); border-radius:10px; color:var(--text-secondary); font-size:0.8rem; border:1px dashed rgba(255,255,255,0.1);">No dividends or point distributions have been processed for this order yet.</div>';
+                        }
+
+                        const statuses = ['PENDING', 'COMPLETED', 'CANCELLED', 'DELIVERED'];
+                        let statusOpts = '';
+                        statuses.forEach(s => statusOpts += `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`);
+
+                        document.getElementById('order-detail-content').innerHTML = `
+            <div style="display:grid; grid-template-columns: 320px 1fr; gap:25px;">
+                <div style="display:flex; flex-direction:column; gap:20px;">
+                    <div class="card" style="margin:0; background:var(--bg-tertiary); border:1px solid rgba(255,215,0,0.1);">
+                        <div style="margin-bottom:15px;">
+                            <label style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; font-weight:700; letter-spacing:1px;">Customer Info</label>
+                            <div style="font-weight:700; font-size:0.95rem; margin-top:5px; word-break:break-all;">${o.user_email}</div>
+                        </div>
+                        
+                        <div style="margin-bottom:15px;">
+                            <label style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; font-weight:700; letter-spacing:1px;">Purchase Date</label>
+                            <div style="font-size:0.85rem; margin-top:5px;">${new Date(o.created_at).toLocaleString()}</div>
+                        </div>
+                        
+                        <div style="margin-bottom:5px;">
+                            <label style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; font-weight:700; letter-spacing:1px;">Modify Status</label>
+                            <div style="display:flex; gap:8px; margin-top:8px;">
+                                <select id="detail-status-select" style="flex:1; padding:10px; background:var(--bg-primary); color:white; border:1px solid var(--border-light); border-radius:8px; font-size:0.85rem;">
+                                    ${statusOpts}
+                                </select>
+                                <button class="btn-primary" style="padding:10px 15px;" onclick="closeModal()">Save</button>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="card" style="margin:0; background:linear-gradient(135deg, rgba(255,215,0,0.05) 0%, rgba(0,0,0,0) 100%);">
+                        <div class="section-title" style="font-size:0.8rem; margin-bottom:15px; color:var(--text-secondary);">Order Financials</div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:10px;">
+                            <span style="font-size:0.85rem;">Gross Total</span>
+                            <span style="font-weight:800; font-size:1.2rem; color:var(--accent-gold);">$${fmt(o.total_amount)}</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; border-top:1px solid rgba(255,255,255,0.05); padding-top:10px;">
+                            <span style="font-size:0.85rem;">Incentive Points</span>
+                            <span style="color:var(--accent-green); font-weight:700;">+${fmt(o.points_earned, 0)} Pts</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <div style="display:flex; flex-direction:column; gap:25px;">
+                    <div>
+                        <h3 style="font-size:0.9rem; margin:0 0 15px 5px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:1px;">🛒 Purchased Items</h3>
+                        ${itemsHtml}
+                    </div>
+                    
+                    <div>
+                        <h3 style="font-size:0.9rem; margin:0 0 15px 5px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:1px;">🧬 Network Distribution History</h3>
+                        <div style="max-height:450px; overflow-y:auto; padding-right:8px; display:flex; flex-direction:column;">
+                            ${txHtml}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+                    } catch (err) {
+                        document.getElementById('order-detail-content').innerHTML = `
+            <div style="text-align:center; padding:40px; color:var(--accent-red);">
+                <div style="font-size:3rem; margin-bottom:15px;">⚠️</div>
+                <div style="font-weight:700; margin-bottom:10px;">Failed to load order details</div>
+                <div style="font-size:0.85rem; opacity:0.8;">${err.message}</div>
+                <button class="btn-outline" style="margin-top:20px;" onclick="closeModal()")>Try Again</button>
+            </div>`;
+                    }
+                }
+
+                function getTxTypeIcon(type) {
+                    switch (type) {
+                        case 'PURCHASE': return '🛒';
+                        case 'POINTS_EARNED': return '⭐';
+                        case 'COMMISSION': return '💰';
+                        case 'DIVIDEND': return '💎';
+                        case 'COIN_AIRDROP': return '🪙';
+                        default: return '📄';
+                    }
+                }
+
+                window.renderAdminProductsList = async function () {
+                    const list = document.getElementById('admin-products-list');
+                    if (!list) return;
+                    list.innerHTML = 'Loading products...';
+                    try {
+                        const products = await apiCall('/api/products', 'GET');
+                        let html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:0.75rem;">';
+                        html += '<tr style="border-bottom:1px solid var(--border-light); color:var(--text-secondary);"><th style="padding:8px; text-align:left;">Product</th><th style="padding:8px; text-align:left;">Price</th><th style="padding:8px; text-align:right;">Actions</th></tr>';
+                        products.forEach(p => {
+                            html += `<tr style="border-bottom:1px solid var(--border-light);">
+                <td style="padding:8px;">
+                    <div style="font-weight:600;">${p.name_en}</div>
+                    <div style="font-size:0.6rem; color:var(--text-secondary); max-width:200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${p.description}</div>
+                </td>
+                <td style="padding:8px;">$${fmt(p.price)}</td>
+                <td style="padding:8px; text-align:right;">
+                    <button class="btn-outline" style="padding:4px 8px; font-size:0.7rem;" onclick="closeModal()")>Edit</button>
+                </td>
+            </tr>`;
+                        });
+                        html += '</table></div>';
+                        list.innerHTML = html;
+                    } catch (e) {
+                        list.innerHTML = '<div style="color:var(--accent-red); padding:10px;">Error loading products</div>';
+                        console.error('Error in renderAdminProductsList:', e);
+                    }
+                }
+
+                window.deleteTransaction = async (txId) => {
+                    if (!confirm('Are you sure you want to delete this transaction?')) return;
+                    try {
+                        await apiCall('/api/admin/transactions/' + txId, 'DELETE');
+                        showToast('Transaction deleted');
+                        showAdminList('dividends');
+                    } catch (e) {
+                        showToast('Error deleting transaction');
+                        console.error('Error in deleteTransaction:', e);
+                    }
+                }
+
+                window.updateOrderStatus = async function (orderId, status) {
+                    try {
+                        await apiCall(`/api/admin/orders/${orderId}`, 'POST', { status: status });
+                        showToast('Status updated successfully');
+                        // Refresh the list if it's currently showing sales
+                        if (typeof showAdminList === 'function') {
+                            showAdminList('sales');
+                        }
+                    } catch (e) {
+                        showToast('Failed to update status');
+                        console.error('Error in updateOrderStatus:', e);
+                    }
+                }
+
+                window.showAdminNetworkTree = async function () {
+                    const m = document.getElementById("modal-container");
+                    m.innerHTML = `<div class="modal-backdrop"><div class="modal-content" style="width:100vw; height:100vh; max-width:100vw; max-height:100vh; padding:0; border-radius:0; position:relative;">
+        <div style="position:absolute; top:10px; left:20px; z-index:1000; color:white; font-size:1.2rem; font-weight:bold;">Network Tree</div>
+        <div id="admin-tree-container" style="width:100%; height:100%; background:#0b0e14;"><canvas id="admin-tree-canvas"></canvas></div>
+        <div id="admin-node-tooltip" class="hidden" style="position:fixed; background:rgba(0,0,0,0.9); border:1px solid #444; padding:10px; border-radius:8px; pointer-events:none; z-index:1000; font-size:0.8rem; min-width:150px;"></div>
+        <button class="btn-primary" onclick="closeModal()">Close</button>
+    </div></div>`;
+                    m.classList.remove("hidden");
+                    const canvas = document.getElementById("admin-tree-canvas");
+
+                    window.editAdminUser = function (uStr) {
+                        const u = JSON.parse(decodeURIComponent(uStr));
+                        const m = document.getElementById('modal-container');
+                        m.innerHTML = '<div class="modal-backdrop"><div class="modal-content" style="max-height: 85vh; overflow-y: auto; padding-bottom: 20px;"> <h2>Edit Member</h2> <form id="edit-user-form"> <label style="font-size:0.8rem; color:var(--text-secondary)">Name</label> <input type="text" id="edit-user-name" value="' + u.full_name + '" required style="margin-bottom:15px; width:100%;"> <label style="font-size:0.8rem; color:var(--text-secondary)">Status (active/deleted)</label> <input type="text" id="edit-user-status" value="' + u.status + '" required style="margin-bottom:15px; width:100%;"> <button type="submit" class="btn-primary" style="width:100%;">Update Member</button> </form> <button class="modal-close" onclick="closeModal()">&times;</button> </div></div>';
+                        m.classList.remove('hidden');
+                        document.getElementById('edit-user-form').onsubmit = async (e) => {
+                            e.preventDefault();
+                            const data = { full_name: document.getElementById('edit-user-name').value, status: document.getElementById('edit-user-status').value };
+                            try { await apiCall('/api/admin/users/' + u.id, 'POST', data); showToast('Member Updated'); closeModal(); showAdminList('users'); } catch (err) { showToast(err.message); }
+                        };
+                    };
+
+                    window.editProduct = function (pStr) {
+                        const p = JSON.parse(decodeURIComponent(pStr));
+                        const m = document.getElementById('modal-container');
+                        m.innerHTML = '<div class="modal-backdrop"><div class="modal-content" style="max-width:500px; padding:20px;"> <h2>Edit Product</h2> <form id="edit-product-form"> <label>Name (EN)</label> <input type="text" id="edit-p-name-en" value="' + p.name_en + '" required style="width:100%; margin-bottom:10px;"> <label>Price</label> <input type="number" id="edit-p-price" value="' + p.price + '" step="0.01" required style="width:100%; margin-bottom:10px;"> <button type="submit" class="btn-primary" style="width:100%;">Save Changes</button> </form> <button class="modal-close" onclick="closeModal()">&times;</button> </div></div>';
+                        m.classList.remove('hidden');
+                        document.getElementById('edit-product-form').onsubmit = async (e) => {
+                            e.preventDefault();
+                            const data = { name_en: document.getElementById('edit-p-name-en').value, price: parseFloat(document.getElementById('edit-p-price').value) };
+                            try { await apiCall('/api/admin/products/' + p.id, 'POST', data); showToast('Product Updated'); closeModal(); renderAdminProductsList(); } catch (err) { showToast(err.message); }
+                        };
+                    };

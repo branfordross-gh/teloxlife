@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.log
+venv/
+venv312/
+*.db
+.env
+brain/
+scratch/
+.tmp_tools/
+graphify-out/
+*.swp
+*.swo
+*~

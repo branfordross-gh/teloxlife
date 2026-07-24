@@ -1,0 +1,15 @@
+[Unit]
+Description=TeloxLife API Server
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=kchae
+WorkingDirectory=/var/www/teloxlife/api
+ExecStart=/var/www/teloxlife/api/venv312/bin/uvicorn main:app --host 0.0.0.0 --port 8001
+Restart=always
+RestartSec=5
+Environment=SECRET_KEY=sixth_B04_media_jwt_ai_0003
+
+[Install]
+WantedBy=multi-user.target

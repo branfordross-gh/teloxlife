@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Contact Us - TeloxLife</title>
+    <meta name="description" content="Get in touch with TeloxLife support team.">
+    <link rel="icon" type="image/jpeg" href="/static/logo.jpg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #0B1220;
+            --bg-secondary: #131B2D;
+            --bg-tertiary: #1E273A;
+            --accent-gold: #D4AF37;
+            --accent-blue: #00A3FF;
+            --accent-green: #22C55E;
+            --accent-red: #EF4444;
+            --text-primary: #FFFFFF;
+            --text-secondary: #94A3B8;
+            --border-light: rgba(255, 255, 255, 0.08);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.7;
+        }
+        .page-header {
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border-light);
+            padding: 16px 20px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .page-header img { width: 40px; height: 40px; border-radius: 8px; }
+        .page-header h1 { font-size: 1.1rem; font-weight: 600; }
+        .page-header a { color: var(--accent-gold); text-decoration: none; margin-left: auto; font-size: 0.85rem; }
+        .container { max-width: 720px; margin: 0 auto; padding: 40px 20px 80px; }
+        h2 { font-size: 1.3rem; font-weight: 600; margin: 32px 0 12px; color: var(--accent-gold); }
+        p { color: var(--text-secondary); margin-bottom: 12px; }
+        .contact-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin: 24px 0;
+        }
+        .contact-card {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-light);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .contact-card h3 { font-size: 0.9rem; color: var(--accent-gold); margin-bottom: 8px; }
+        .contact-card p { font-size: 0.85rem; margin-bottom: 4px; }
+        .contact-card a { color: var(--accent-gold); text-decoration: none; }
+        .form-group { margin-bottom: 20px; }
+        .form-group label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--text-primary);
+            margin-bottom: 6px;
+        }
+        .form-group input,
+        .form-group textarea {
+            width: 100%;
+            padding: 12px 16px;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-light);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 0.9rem;
+            transition: border-color 0.2s;
+        }
+        .form-group input:focus,
+        .form-group textarea:focus {
+            outline: none;
+            border-color: var(--accent-gold);
+        }
+        .form-group textarea { min-height: 120px; resize: vertical; }
+        .submit-btn {
+            width: 100%;
+            padding: 14px;
+            background: var(--accent-gold);
+            color: var(--bg-primary);
+            border: none;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+        .submit-btn:hover { opacity: 0.9; }
+        .submit-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .success-msg {
+            display: none;
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid var(--accent-green);
+            border-radius: 8px;
+            padding: 16px;
+            color: var(--accent-green);
+            text-align: center;
+            margin-top: 16px;
+        }
+        .error-msg {
+            display: none;
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid var(--accent-red);
+            border-radius: 8px;
+            padding: 16px;
+            color: var(--accent-red);
+            text-align: center;
+            margin-top: 16px;
+        }
+        @media (max-width: 600px) {
+            .contact-grid { grid-template-columns: 1fr; }
+        }
+        .page-footer {
+            text-align: center;
+            padding: 24px 20px;
+            border-top: 1px solid var(--border-light);
+            color: var(--text-secondary);
+            font-size: 0.8rem;
+        }
+        .page-footer a { color: var(--accent-gold); text-decoration: none; }
+    </style>
+</head>
+<body>
+    <div class="page-header">
+        <img src="/static/logo.jpg" alt="TeloxLife">
+        <h1>TeloxLife</h1>
+        <a href="/">Back to App</a>
+    </div>
+
+    <div class="container">
+        <h1 style="font-size: 1.8rem; margin-bottom: 8px;">Contact Us</h1>
+        <p>Have a question or need assistance? We're here to help.</p>
+
+        <div class="contact-grid">
+            <div class="contact-card">
+                <h3>Email</h3>
+                <p><a href="mailto:info@teloxlife.com">info@teloxlife.com</a></p>
+            </div>
+            <div class="contact-card">
+                <h3>Webmail</h3>
+                <p><a href="https://email.teloxlife.com">email.teloxlife.com</a></p>
+            </div>
+            <div class="contact-card" style="grid-column: 1 / -1;">
+                <h3>Mailing Address</h3>
+                <p>955 S Western Ave. Suite 203<br>Los Angeles, CA 90006<br>United States</p>
+            </div>
+        </div>
+
+        <h2>Send Us a Message</h2>
+        <form id="contact-form">
+            <div class="form-group">
+                <label for="name">Your Name *</label>
+                <input type="text" id="name" name="name" required placeholder="Enter your name">
+            </div>
+            <div class="form-group">
+                <label for="email">Your Email *</label>
+                <input type="email" id="email" name="email" required placeholder="Enter your email address">
+            </div>
+            <div class="form-group">
+                <label for="subject">Subject *</label>
+                <input type="text" id="subject" name="subject" required placeholder="What is this about?">
+            </div>
+            <div class="form-group">
+                <label for="message">Message *</label>
+                <textarea id="message" name="message" required placeholder="Write your message here..."></textarea>
+            </div>
+            <button type="submit" class="submit-btn" id="submit-btn">Send Message</button>
+            <div class="success-msg" id="success-msg">
+                Your message has been sent successfully. We'll get back to you soon!
+            </div>
+            <div class="error-msg" id="error-msg">
+                Something went wrong. Please try again or email us directly at info@teloxlife.com
+            </div>
+        </form>
+    </div>
+
+    <div class="page-footer">
+        <p>&copy; 2026 TeloxLife. All rights reserved.</p>
+        <p style="margin-top: 8px;">
+            <a href="/static/privacy.html">Privacy Policy</a> |
+            <a href="/static/terms.html">Terms of Service</a> |
+            <a href="/static/about.html">About</a> |
+            <a href="/static/contact.html">Contact</a>
+        </p>
+    </div>
+
+    <script>
+        document.getElementById('contact-form').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const btn = document.getElementById('submit-btn');
+            const successMsg = document.getElementById('success-msg');
+            const errorMsg = document.getElementById('error-msg');
+
+            btn.disabled = true;
+            btn.textContent = 'Sending...';
+            successMsg.style.display = 'none';
+            errorMsg.style.display = 'none';
+
+            const data = {
+                name: document.getElementById('name').value,
+                email: document.getElementById('email').value,
+                subject: document.getElementById('subject').value,
+                message: document.getElementById('message').value
+            };
+
+            try {
+                const resp = await fetch('/api/contact', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                if (resp.ok) {
+                    successMsg.style.display = 'block';
+                    document.getElementById('contact-form').reset();
+                } else {
+                    errorMsg.style.display = 'block';
+                }
+            } catch (err) {
+                errorMsg.style.display = 'block';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Send Message';
+            }
+        });
+    </script>
+</body>
+</html>
