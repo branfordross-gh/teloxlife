@@ -12,3 +12,5 @@ graphify-out/
 *.swp
 *.swo
 *~
+html/uploads/*.pptx
+html/uploads/*.pdf
