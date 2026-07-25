@@ -2344,6 +2344,8 @@ window.triggerUserSearch = function() {
                 let h = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.8rem;text-align:left;">';
                 h += '<tr style="border-bottom:1px solid var(--border-light);color:var(--text-secondary);"><th style="padding:8px;">User</th><th style="padding:8px;">Status</th><th style="padding:8px;">Cash</th><th style="padding:8px;">Accumulated</th><th style="padding:8px;text-align:right;">Actions</th></tr>';
                 data.forEach(u => {
+                    window.adminUsersMap = window.adminUsersMap || {};
+                    window.adminUsersMap[u.id] = u;
                     if (showOnlyRequested && u.usdt_wallet_status !== 'REQUESTED') return;
                     const uColor = u.status === 'deleted' ? 'var(--accent-red)' : 'var(--accent-green)';
                     h += '<tr class="user-row" style="border-bottom:1px solid var(--border-light);' + (u.status === 'deleted' ? 'opacity:0.6;' : '') + '">';
