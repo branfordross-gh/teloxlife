@@ -1284,7 +1284,7 @@ def admin_process_payout(payout_id: UUID, req: dict, db: Session = Depends(datab
     return {"message": f"Payout request rejected"}
 
 @app.post("/api/admin/manual-payout")
-def admin_manual_payout(req: dict, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+def admin_manual_payout(req: dict = Body(...), db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     from decimal import ROUND_HALF_UP
     if not crud.is_admin(current_user):
         raise HTTPException(status_code=403, detail="Unauthorized")
