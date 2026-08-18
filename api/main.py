@@ -1,4 +1,5 @@
 from uuid import UUID
+import secrets
 from typing import List, Optional
 from sqlalchemy import func, and_, or_
 from fastapi import FastAPI, Depends, HTTPException, Body, Request, UploadFile, File
@@ -6,6 +7,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from usdt_wallet import usdt_router, start_background_sync, CORPORATE_WALLET_ADDRESS
 import database, models, schemas, crud, auth, telox_logic as logic, storage
 import os, shutil, uuid
@@ -45,6 +47,15 @@ def on_startup():
 
     start_background_sync()
 
+    # Periodic rank re-evaluation: promotes Generals with 5+ sponsoring whose
+    # downline has grown past the threshold since their last purchase
+    import threading
+    threading.Thread(
+        target=logic.periodic_rank_recheck_loop,
+        args=(database.get_db,),
+        daemon=True
+    ).start()
+
 def get_pst_now():
     """Returns current time in US Pacific Standard Time."""
     pst = pytz.timezone('US/Pacific')
@@ -55,7 +66,10 @@ def get_pst_date():
     return get_pst_now().strftime('%Y-%m-%d')
 
 def get_current_member(token: str = Depends(oauth2_scheme), db: Session = Depends(database.get_db)):
-    payload = auth.jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
+    try:
+        payload = auth.jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
+    except auth.JWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
     email: str = payload.get("sub")
     if email is None: raise HTTPException(status_code=401, detail="Could not validate credentials")
     user = crud.get_member_by_email(db, email=email)
@@ -70,10 +84,28 @@ def serve_index():
     )
 
 @app.post("/api/auth/login")
-def login(credentials: schemas.LoginRequest, db: Session = Depends(database.get_db)):
+def login(request: Request, credentials: schemas.LoginRequest, db: Session = Depends(database.get_db)):
     user = auth.authenticate_user(db, credentials.identifier, credentials.password)
     if not user:
+        # Try @teloxlife.com email account login as a fallback
+        email_account = db.query(models.EmailAccount).filter(
+            models.EmailAccount.email_address == credentials.identifier,
+            models.EmailAccount.status == "ACTIVE"
+        ).first()
+        if email_account and auth.verify_password(credentials.password, email_account.password_hash):
+            member = db.query(models.Member).filter(models.Member.id == email_account.member_id).first()
+            if member:
+                token = auth.create_access_token(data={"sub": member.email})
+                return {"access_token": token, "token_type": "bearer", "email_account": email_account.email_address}
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    db.add(models.MemberLog(
+        member_id=user.id,
+        action="LOGIN",
+        detail=f"User logged in ({user.email})",
+        ip_address=request.client.host if request.client else None,
+        user_agent=(request.headers.get("user-agent") or "")[:250],
+    ))
+    db.commit()
     token = auth.create_access_token(data={"sub": user.email})
     return {"access_token": token, "token_type": "bearer"}
 
@@ -417,6 +449,15 @@ def register(member: schemas.MemberCreate, db: Session = Depends(database.get_db
         db.rollback()
         raise HTTPException(status_code=500, detail=str(e))
 
+    db.add(models.MemberLog(
+        member_id=new_member.id,
+        action="SIGNUP",
+        detail=f"User registered ({new_member.email})",
+        ip_address=req_obj.headers.get("x-forwarded-for") if req_obj and req_obj.headers.get("x-forwarded-for") else (req_obj.client.host if req_obj and req_obj.client else None),
+        user_agent=(req_obj.headers.get("user-agent") or "")[:250] if req_obj else None,
+    ))
+    db.commit()
+
     sponsor_name = sponsor.full_name if sponsor else "TeloxLife"
     sponsor_email = sponsor.email if sponsor else "support@teloxlife.com"
     sponsor_username = sponsor.username if sponsor else "TeloxLife"
@@ -509,9 +550,18 @@ def register(member: schemas.MemberCreate, db: Session = Depends(database.get_db
     return new_member
 
 @app.get("/api/auth/logout")
-def logout(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
-    transaction = models.Transaction(member_id=current_user.id, tx_type='LOGOUT', amount=0, description='User logged out')
-    db.add(transaction)
+def logout(
+    request: Request,
+    db: Session = Depends(database.get_db),
+    current_user: models.Member = Depends(get_current_member),
+):
+    db.add(models.MemberLog(
+        member_id=current_user.id,
+        action="LOGOUT",
+        detail=f"User logged out ({current_user.email})",
+        ip_address=request.client.host if request.client else None,
+        user_agent=(request.headers.get("user-agent") or "")[:250],
+    ))
     db.commit()
     return {"message": "Logged out successfully"}
 
@@ -657,8 +707,11 @@ def reset_password(req: schemas.EmailVerificationConfirm, db: Session = Depends(
         raise HTTPException(status_code=404, detail="User not found")
     user.hashed_password = auth.get_password_hash(req.password)
     verification.is_used = True
-    transaction = models.Transaction(member_id=user.id, tx_type='PASSWORD_RESET', amount=0, description='Password reset successful')
-    db.add(transaction)
+    db.add(models.MemberLog(
+        member_id=user.id,
+        action="PASSWORD_RESET",
+        detail=f"Password reset successful ({user.email})",
+    ))
     db.commit()
     return {"message": "Password updated successfully"}
 
@@ -959,9 +1012,13 @@ def request_payout(req: dict, db: Session = Depends(database.get_db), current_us
     has_onchain_wallet = current_user.usdt_deposit_address is not None and current_user.usdt_wallet_status == "APPROVED"
 
     if has_onchain_wallet:
-        if not current_user.usdt_wallet_address or not current_user.usdt_wallet_address.strip():
+        wallet_addr = (current_user.usdt_wallet_address or '').strip()
+        if not wallet_addr:
+            wallet_addr = (current_user.usdt_deposit_address or '').strip()
+            current_user.usdt_wallet_address = wallet_addr
+        if not wallet_addr:
             raise HTTPException(status_code=400, detail="You have not provided your USDT receiving wallet address")
-        if not is_valid_trc20(current_user.usdt_wallet_address):
+        if not is_valid_trc20(wallet_addr):
             raise HTTPException(status_code=400, detail="Invalid USDT TRC20 wallet address format")
 
     if current_user.is_frozen:
@@ -999,7 +1056,7 @@ def request_payout(req: dict, db: Session = Depends(database.get_db), current_us
                 f"{WALLET_API_URL}/wallet/withdraw",
                 json={
                     "from_index": CORPORATE_WALLET_INDEX,
-                    "to_address": current_user.usdt_wallet_address,
+                    "to_address": wallet_addr,
                     "amount": float(amount)
                 },
                 timeout=30
@@ -1016,6 +1073,7 @@ def request_payout(req: dict, db: Session = Depends(database.get_db), current_us
 
         # ── Step 2: Bookkeeping ──
         current_user.cash_wallet = max(Decimal('0.00'), current_user.cash_wallet - gross_amount)
+        logic.check_rank_retention_downgrade(current_user, db)
 
         payout_req = models.PayoutRequest(
             member_id=current_user.id,
@@ -1027,7 +1085,7 @@ def request_payout(req: dict, db: Session = Depends(database.get_db), current_us
         db.add(payout_req)
 
         # Log PAYOUT transaction (cash_wallet deduction)
-        description_text = f"Auto USDT Payout: Net ${amount:.2f} paid on-chain to registered wallet {current_user.usdt_wallet_address}. 8% fees deducted: ${(gross_amount - amount):.2f} (5% TeloX Fee, 3% Center Head Fee). TX: {tx_hash}."
+        description_text = f"Auto USDT Payout: Net ${amount:.2f} paid on-chain to registered wallet {wallet_addr}. 8% fees deducted: ${(gross_amount - amount):.2f} (5% TeloX Fee, 3% Center Head Fee). TX: {tx_hash}."
         tx = models.Transaction(
             member_id=current_user.id,
             tx_type='PAYOUT',
@@ -1049,6 +1107,11 @@ def request_payout(req: dict, db: Session = Depends(database.get_db), current_us
             description=f"Auto Payout: ${amount:.2f} USDT sent on-chain to registered wallet {current_user.usdt_wallet_address}"
         )
         db.add(usdt_tx)
+
+        # If the payout destination is the member's own TeloX deposit wallet, the USDT
+        # stays inside the platform wallet system — credit their USDT balance.
+        if wallet_addr == (current_user.usdt_deposit_address or '').strip():
+            current_user.crypto_wallet = (Decimal(str(current_user.crypto_wallet or 0)) + amount).quantize(Decimal("0.000001"))
 
         # Credit Center Operational Cost (3% of gross) to Center Head
         if current_user.center:
@@ -1174,6 +1237,7 @@ def admin_process_payout(payout_id: UUID, req: dict, db: Session = Depends(datab
 
         # ── Step 2: Do the bookkeeping ──
         member.cash_wallet = max(Decimal('0.00'), member.cash_wallet - gross_amount)
+        logic.check_rank_retention_downgrade(member, db)
 
         payout.status = "PAID"
         payout.processed_at = datetime.now(timezone.utc)
@@ -1208,7 +1272,12 @@ def admin_process_payout(payout_id: UUID, req: dict, db: Session = Depends(datab
                 from_address="TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu",
                 description=f"Payout: ${net_payout:.2f} USDT sent on-chain to registered wallet {member.usdt_wallet_address} (Payout #{str(payout_id)[:8]})"
             )
-            db.add(usdt_tx)
+        db.add(usdt_tx)
+
+        # If the payout destination is the member's own TeloX deposit wallet, the USDT
+        # stays inside the platform wallet system — credit their USDT balance.
+        if (member.usdt_wallet_address or '').strip() == (member.usdt_deposit_address or '').strip():
+            member.crypto_wallet = (Decimal(str(member.crypto_wallet or 0)) + net_payout).quantize(Decimal("0.000001"))
 
         # Credit Center Operational Cost (3% of gross) to Center Head
         if member.center:
@@ -1284,7 +1353,7 @@ def admin_process_payout(payout_id: UUID, req: dict, db: Session = Depends(datab
     return {"message": f"Payout request rejected"}
 
 @app.post("/api/admin/manual-payout")
-def admin_manual_payout(req: dict = Body(...), db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+def admin_manual_payout(req: dict, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     from decimal import ROUND_HALF_UP
     if not crud.is_admin(current_user):
         raise HTTPException(status_code=403, detail="Unauthorized")
@@ -1323,6 +1392,7 @@ def admin_manual_payout(req: dict = Body(...), db: Session = Depends(database.ge
 
     # Perform modifications (only to wallet, not qualification metrics)
     member.cash_wallet -= gross
+    logic.check_rank_retention_downgrade(member, db)
     
     now = datetime.now(timezone.utc)
     payout_id = uuid.uuid4()
@@ -1449,7 +1519,6 @@ def admin_get_incentives(req: dict = Body(None), db: Session = Depends(database.
     return [{"id": str(t.id), "user_email": db.query(models.Member.email).filter(models.Member.id == t.member_id).scalar(), "tx_type": t.tx_type, "amount": float(t.amount), "currency": t.currency or "USD", "description": t.description, "created_at": format_dt(t.created_at)} for t in txns]
 
 @app.get("/api/admin/users")
-@app.get("/api/admin/users")
 def admin_get_users(page: int = 1, per_page: int = 50, q: str = "", db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     if not crud.is_admin(current_user):
         raise HTTPException(status_code=403, detail="Unauthorized")
@@ -1502,7 +1571,13 @@ def admin_get_users(page: int = 1, per_page: int = 50, q: str = "", db: Session 
     branch_map = {m_id: float(val) for m_id, val in branch_totals if m_id is not None}
             
     result = []
+    issuance_map = {
+        ir.member_id: ir for ir in db.query(models.WalletIssuanceRequest).filter(
+            models.WalletIssuanceRequest.status.in_(["PENDING_DEPOSIT", "DEPOSIT_RECEIVED"])
+        ).all()
+    }
     for u in users:
+        ir = issuance_map.get(u.id)
         result.append({
             "id": str(u.id),
             "email": u.email,
@@ -1518,6 +1593,7 @@ def admin_get_users(page: int = 1, per_page: int = 50, q: str = "", db: Session 
             "branch": u.branch,
             "cash_wallet": float(u.cash_wallet or 0),
             "accumulated_income": float(u.accumulated_income or 0),
+            "created_at": format_dt(u.created_at) if u.created_at else None,
             "sponsor_id": str(u.sponsor_id) if u.sponsor_id else None,
             "sponsor_info": member_map.get(u.sponsor_id, "") if u.sponsor_id else "",
             "parent_id": str(u.parent_id) if u.parent_id else None,
@@ -1527,7 +1603,14 @@ def admin_get_users(page: int = 1, per_page: int = 50, q: str = "", db: Session 
             "total_branch_bonus": branch_map.get(u.id, 0.0),
             "usdt_wallet_address": u.usdt_wallet_address,
             "usdt_wallet_status": u.usdt_wallet_status or "none",
-            "is_frozen": u.is_frozen or False
+            "usdt_wallet_network": u.usdt_wallet_network or "TRC-20",
+            "usdt_bep20_wallet_address": u.usdt_bep20_wallet_address,
+            "usdt_bep20_wallet_status": u.usdt_bep20_wallet_status or "none",
+            "is_frozen": u.is_frozen or False,
+            "issuance_status": ir.status if ir else None,
+            "issuance_network": (ir.network if ir else None) or "TRC-20",
+            "issuance_external_from": ir.external_from_address if ir else None,
+            "issuance_deposit_tx": (ir.deposit_tx_hash or "")[:16] if ir and ir.deposit_tx_hash else None
         })
     return {
         "data": result,
@@ -1550,17 +1633,43 @@ def admin_get_high_rankers(db: Session = Depends(database.get_db), current_user:
     for m_id, m_email, m_telox_id in all_users:
         if m_telox_id:
             member_map[m_id] = f"{m_telox_id} ({m_email})"
-            
+
+    # Build the full tree once in memory and compute every member's total downline
+    # sales bottom-up (single pass, no per-node DB queries).
+    all_ids = [m_id for m_id, _, _ in all_users]
+    sales_by_id = {}
+    children_map = {}
+    rows = db.query(models.Member.id, models.Member.parent_id, models.Member.accumulated_sales).all()
+    for m_id, m_parent_id, m_sales in rows:
+        sales_by_id[m_id] = float(m_sales or 0)
+        if m_parent_id is not None:
+            children_map.setdefault(m_parent_id, []).append(m_id)
+    downline_sales = {mid: 0.0 for mid in all_ids}
+    # Iterative post-order traversal so deep trees cannot hit Python recursion limits.
+    for root_id in all_ids:
+        stack = [(root_id, False)]
+        while stack:
+            node, visited = stack.pop()
+            kids = children_map.get(node, [])
+            if visited:
+                downline_sales[root_id] += sales_by_id.get(node, 0.0)
+                for k in kids:
+                    downline_sales[root_id] += downline_sales[k]
+            else:
+                stack.append((node, True))
+                for k in kids:
+                    stack.append((k, False))
+
     result = []
     for u in users:
-        def get_downline_sales(member_id):
-            children = db.query(models.Member).filter(models.Member.parent_id == member_id).all()
-            total = sum(float(c.accumulated_sales or 0) for c in children)
-            for c in children:
-                total += get_downline_sales(c.id)
-            return total
-
         def get_current_rank_date(member, rank_name):
+            promo_tx = db.query(models.Transaction.created_at).filter(
+                models.Transaction.member_id == member.id,
+                models.Transaction.tx_type == 'RANK_PROMOTION',
+                models.Transaction.description.ilike(f'Promoted to {rank_name}!%')
+            ).order_by(models.Transaction.created_at.asc()).first()
+            if promo_tx:
+                return promo_tx[0]
             rank_tx = db.query(models.Transaction.created_at).filter(
                 models.Transaction.member_id == member.id,
                 models.Transaction.tx_type == 'RANK_BONUS',
@@ -1589,7 +1698,7 @@ def admin_get_high_rankers(db: Session = Depends(database.get_db), current_user:
             "cash_wallet": float(u.cash_wallet or 0),
             "accumulated_income": float(u.accumulated_income or 0),
             "accumulated_sales": float(u.accumulated_sales or 0),
-            "downline_sales": get_downline_sales(u.id),
+            "downline_sales": downline_sales.get(u.id, 0.0),
             "sponsor_id": str(u.sponsor_id) if u.sponsor_id else None,
             "sponsor_info": member_map.get(u.sponsor_id, "") if u.sponsor_id else "",
             "qualified_at": get_current_rank_date(u, u.rank).isoformat() if u.rank else None,
@@ -1792,6 +1901,7 @@ def checkout(req: schemas.CheckoutRequest, db: Session = Depends(database.get_db
     # Deduct balances and record transactions immediately
     if pay_cash_wallet > 0:
         current_user.cash_wallet -= (pay_cash_wallet + fee_cash_wallet)
+        logic.check_rank_retention_downgrade(current_user, db)
         
         db.add(models.Transaction(
             member_id=current_user.id,
@@ -1839,7 +1949,7 @@ def checkout(req: schemas.CheckoutRequest, db: Session = Depends(database.get_db
         current_user.crypto_wallet -= (pay_usdt_wallet + fee_usdt_wallet)
         
         # Log USDT transaction (UsdtTransaction)
-        db.add(models.UsdtTransaction(
+        _purchase_tx = models.UsdtTransaction(
             member_id=current_user.id,
             tx_type="purchase",
             amount=pay_usdt_wallet,
@@ -1848,7 +1958,10 @@ def checkout(req: schemas.CheckoutRequest, db: Session = Depends(database.get_db
             to_address=CORPORATE_WALLET_ADDRESS,
             from_address=current_user.usdt_deposit_address or "user_wallet",
             description=f"USDT purchase portion - Order #{str(order.id)[:8]}"
-        ))
+        )
+        db.add(_purchase_tx)
+        db.flush()
+        _purchase_tx_id = _purchase_tx.id
         
         db.add(models.Transaction(
             member_id=current_user.id,
@@ -1925,7 +2038,29 @@ def checkout(req: schemas.CheckoutRequest, db: Session = Depends(database.get_db
                     json={"from_index": _sweep_idx},
                     timeout=120
                 )
-                print(f"[CHECKOUT SWEEP] Sweep triggered for index={_sweep_idx}, amount=${_sweep_amt}, status={_resp.status_code}, resp={_resp.text[:200]}")
+                _body = _resp.json() if _resp.ok else {}
+                _tx_hash = _body.get("sweep_tx_hash") or _body.get("tx_hash")
+                _swept_amount = _body.get("usdt_amount")
+                print(f"[CHECKOUT SWEEP] Sweep triggered for index={_sweep_idx}, amount=${_sweep_amt}, status={_resp.status_code}, resp={_resp.text[:300]}")
+                # Persist the on-chain sweep tx_hash onto the purchase record for TronGrid verification
+                if _tx_hash and _purchase_tx_id:
+                    try:
+                        from database import SessionLocal as _SweepSessionLocal
+                        _sdb = _SweepSessionLocal()
+                        try:
+                            _row = _sdb.query(models.UsdtTransaction).filter(models.UsdtTransaction.id == _purchase_tx_id).first()
+                            if _row:
+                                _row.tx_hash = str(_tx_hash)
+                                if _swept_amount:
+                                    _row.status = "swept"
+                                _sdb.commit()
+                                print(f"[CHECKOUT SWEEP] Stored sweep tx_hash {str(_tx_hash)[:16]}... on purchase record {_purchase_tx_id}")
+                            else:
+                                print(f"[CHECKOUT SWEEP] Purchase record {_purchase_tx_id} not found to attach tx_hash")
+                        finally:
+                            _sdb.close()
+                    except Exception as _db_err:
+                        print(f"[CHECKOUT SWEEP] Failed to persist tx_hash: {_db_err}")
             except Exception as e:
                 print(f"[CHECKOUT SWEEP] Sweep failed for index={_sweep_idx}: {e}")
         threading.Thread(target=_run_checkout_sweep, daemon=True).start()
@@ -1989,10 +2124,10 @@ def admin_get_audit_logs(db: Session = Depends(database.get_db), current_user: m
 
 @app.get("/api/wallet/transactions")
 def get_wallet_transactions(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
-    # HOUSE_FEE, LOGIN, LOGOUT, SIGNUP, and PASSWORD_RESET are audit logs — hidden from member wallet view
+    # LOGIN/LOGOUT/SIGNUP/PASSWORD_RESET audit events live in member_logs, not transactions
     txs = db.query(models.Transaction).filter(
         models.Transaction.member_id == current_user.id,
-        ~models.Transaction.tx_type.in_(['HOUSE_FEE', 'LOGIN', 'LOGOUT', 'SIGNUP', 'PASSWORD_RESET'])
+        ~models.Transaction.tx_type.in_(['LOGIN', 'LOGOUT', 'SIGNUP', 'PASSWORD_RESET'])
     ).order_by(models.Transaction.created_at.desc()).limit(500).all()
     return [{"tx_type": t.tx_type, "amount": float(t.amount), "currency": t.currency or "USD", "description": t.description, "created_at": format_dt(t.created_at)} for t in txs]
 
@@ -2567,6 +2702,41 @@ def admin_patch_user(user_id: UUID, req: schemas.MemberUpdate, db: Session = Dep
     db.refresh(target_user)
     return target_user
 
+@app.post("/api/admin/users/{user_id}/impersonate")
+def admin_impersonate_member(user_id: UUID, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    """Generate a member-scoped JWT so an admin can temporarily operate as the member
+    (view their dashboard, enter orders, etc.) for support/QA."""
+    if not crud.is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Unauthorized")
+    target = db.query(models.Member).filter(models.Member.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Member not found")
+    if target.is_admin:
+        raise HTTPException(status_code=400, detail="Cannot impersonate another admin")
+    if getattr(target, "is_frozen", False):
+        raise HTTPException(status_code=400, detail="Cannot impersonate a frozen member")
+    token = auth.create_access_token(data={"sub": target.email})
+    db.add(models.AdminLog(
+        admin_id=current_user.id,
+        target_type="MEMBER",
+        target_id=str(target.id),
+        action="IMPERSONATE_MEMBER",
+        new_value=f"Generated impersonation token for {target.email} ({target.telox_id})"
+    ))
+    db.commit()
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "member": {
+            "id": str(target.id),
+            "email": target.email,
+            "telox_id": target.telox_id,
+            "full_name": target.full_name,
+            "center": target.center,
+            "branch": target.branch,
+        },
+    }
+
 @app.put("/api/profile/wallet-address")
 def update_wallet_address(req: dict, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     address = req.get("usdt_wallet_address", "").strip()
@@ -2578,37 +2748,139 @@ def update_wallet_address(req: dict, db: Session = Depends(database.get_db), cur
     return {"message": "Wallet address updated", "usdt_wallet_address": current_user.usdt_wallet_address}
 
 @app.post("/api/profile/request-wallet-address")
-def request_wallet_address(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
-    if current_user.usdt_deposit_address and current_user.usdt_deposit_address.strip():
-        raise HTTPException(status_code=400, detail="USDT wallet is already issued")
+def request_wallet_address(req: dict = Body(default={}), db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    from usdt_wallet import (
+        get_or_create_wallet, allocate_bep20_bnb, CORPORATE_WALLET_ADDRESS, CORPORATE_BEP20_WALLET_ADDRESS,
+        CORPORATE_WALLET_ISSUANCE_FEE,
+    )
+    network = str(req.get("network") or "").strip().upper() or "TRC-20"
+    if network not in ("TRC-20", "BEP-20"):
+        raise HTTPException(status_code=400, detail="Invalid network. Choose 'TRC-20' or 'BEP-20'.")
 
-    # Check minimum cash wallet balance of $500
+    if network == "BEP-20":
+        if current_user.usdt_bep20_deposit_address and current_user.usdt_bep20_deposit_address.strip():
+            raise HTTPException(status_code=400, detail="BEP-20 USDT wallet is already issued")
+        corp_addr = CORPORATE_BEP20_WALLET_ADDRESS
+        wallet_status_field = "usdt_bep20_wallet_status"
+    else:
+        if current_user.usdt_deposit_address and current_user.usdt_deposit_address.strip():
+            raise HTTPException(status_code=400, detail="USDT wallet is already issued")
+        corp_addr = CORPORATE_WALLET_ADDRESS
+        wallet_status_field = "usdt_wallet_status"
+
+    # Existing pending issuance request should be surfaced instead of duplicated
+    # (scoped to the requested network so a pending BEP-20 doesn't hijack a TRC-20 request)
+    pending_reqs = db.query(models.WalletIssuanceRequest).filter(
+        models.WalletIssuanceRequest.member_id == current_user.id,
+        models.WalletIssuanceRequest.status.in_(["PENDING_DEPOSIT", "DEPOSIT_RECEIVED"])
+    ).all()
+    existing_req = next((r for r in pending_reqs if (r.network or "TRC-20") == network), None)
+    if existing_req:
+        return {
+            "message": "Your USDT wallet issuance request is pending approval. Please send USDT to the corporate wallet to complete your request.",
+            "usdt_wallet_status": getattr(current_user, wallet_status_field) or "REQUESTED",
+            "network": existing_req.network or "TRC-20",
+            "corporate_wallet_address": CORPORATE_BEP20_WALLET_ADDRESS if (existing_req.network or "TRC-20") == "BEP-20" else CORPORATE_WALLET_ADDRESS,
+            "amount_required": 110.00,
+            "request_status": existing_req.status,
+            "external_from_address": existing_req.external_from_address
+        }
+
+    # Check minimum cash wallet balance of $100
     cash_balance = Decimal(str(current_user.cash_wallet or 0))
-    if cash_balance < Decimal("500.00"):
-        raise HTTPException(
-            status_code=400,
-            detail=f"You need at least $500.00 in your Current Wallet balance to request a USDT wallet. Your current balance is ${float(cash_balance):.2f}."
-        )
+    if cash_balance < Decimal("100.00"):
+        # External-payment flow: member sends $110 USDT from their external wallet to the
+        # corporate wallet. $100 credits their new wallet, $10 is the corporate setup fee.
+        external_from = str(req.get("external_from_address") or "").strip()
+        if network == "BEP-20":
+            valid_ext = bool(external_from) and external_from.startswith("0x") and len(external_from) == 42
+            addr_type_label = "BEP-20 (0x...) address"
+        else:
+            valid_ext = bool(external_from) and len(external_from) == 34 and external_from[0] == "T"
+            addr_type_label = "TRC-20 (T...) address"
+        if not valid_ext:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Your Current Wallet balance (${float(cash_balance):.2f}) is below $100.00. You can instead send $110.00 USDT from your external wallet to the TeloX corporate wallet to get your wallet issued. Please enter the external {addr_type_label} you will send from."
+            )
+        if external_from.lower() == corp_addr.lower():
+            raise HTTPException(status_code=400, detail="You cannot use the TeloX corporate wallet as the source address.")
 
-    # Auto-issue wallet via Singapore Crypto Gateway
-    try:
-        import requests as http_requests
-        from usdt_wallet import WALLET_API_URL
-        resp = http_requests.post(
-            f"{WALLET_API_URL}/wallet/generate",
-            json={"amount": 1.0, "invoice_id": f"member-{current_user.id}"},
-            timeout=15
+        issuance_req = models.WalletIssuanceRequest(
+            member_id=current_user.id,
+            status="PENDING_DEPOSIT",
+            network=network,
+            expected_amount=Decimal("110.00"),
+            credited_amount=Decimal("100.00"),
+            fee_amount=Decimal("10.00"),
+            external_from_address=external_from
         )
-        if resp.status_code != 201:
-            raise ValueError(f"Wallet API error: {resp.text}")
-        result = resp.json()
+        db.add(issuance_req)
+        setattr(current_user, wallet_status_field, "REQUESTED")
+        current_user.usdt_wallet_network = network
+        db.add(models.AdminLog(
+            admin_id=current_user.id,
+            target_type="MEMBER",
+            target_id=str(current_user.id),
+            action="REQUEST_USDT_WALLET",
+            new_value=f"External USDT ({network}) wallet issuance requested. Expected ${float(issuance_req.expected_amount):.2f} from {external_from} to corporate {corp_addr}. $100 credit + $10 corporate setup fee."
+        ))
+        db.add(models.Notification(
+            member_id=current_user.id,
+            title="USDT Wallet Issuance Requested",
+            content=f"Send {float(issuance_req.expected_amount):.0f} USDT ({network}) from your external wallet ({external_from}) to the TeloX corporate wallet {corp_addr}. Once verified by admin, $100.00 will be credited to your new USDT wallet and $10.00 covers the corporate setup fee."
+        ))
+        db.commit()
+
+        return {
+            "message": "USDT wallet issuance request submitted. Send $110.00 USDT from your external wallet to the corporate wallet to proceed.",
+            "usdt_wallet_status": "REQUESTED",
+            "network": network,
+            "corporate_wallet_address": corp_addr,
+            "amount_required": 110.00,
+            "external_from_address": external_from,
+            "request_status": "PENDING_DEPOSIT"
+        }
+
+    # Auto-issue wallet via Singapore Crypto Gateway (recovers existing invoice on retry)
+    try:
+        invoice_id = f"member-{current_user.id}-bep20" if network == "BEP-20" else f"member-{current_user.id}"
+        result = get_or_create_wallet(invoice_id, network=network)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Failed to generate wallet: {e}")
 
-    current_user.usdt_deposit_address = result["address"]
-    current_user.usdt_wallet_address = result["address"]
-    current_user.usdt_wallet_status = "APPROVED"
-    current_user.usdt_derivation_index = result.get("derivation_index")
+    if network == "BEP-20":
+        current_user.usdt_bep20_deposit_address = result["address"]
+        current_user.usdt_bep20_wallet_address = result["address"]
+        current_user.usdt_bep20_wallet_status = "APPROVED"
+        current_user.usdt_bep20_derivation_index = result.get("derivation_index")
+    else:
+        current_user.usdt_deposit_address = result["address"]
+        current_user.usdt_wallet_address = result["address"]
+        current_user.usdt_wallet_status = "APPROVED"
+        current_user.usdt_derivation_index = result.get("derivation_index")
+    current_user.usdt_wallet_network = network
+
+    # BEP-20 BNB gas setup: $50 charged from cash wallet ($5 processing + $45 BNB
+    # sent to the new wallet so the member can transact USDT over BSC).
+    if network == "BEP-20" and not str(req.get("skip_bnb_setup") or "").strip():
+        try:
+            bnb_result = allocate_bep20_bnb(current_user, db)
+        except HTTPException as be:
+            # Wallet is issued; surface the BNB funding failure to the client and
+            # commit the issuance separately so the member still gets their wallet.
+            db.commit()
+            return {
+                "message": f"USDT wallet has been automatically issued!",
+                "usdt_wallet_status": "APPROVED",
+                "network": network,
+                "deposit_address": result["address"],
+                "derivation_index": result.get("derivation_index"),
+                "bnb_setup": {"success": False, "error": be.detail},
+                "warning": be.detail,
+            }
+    else:
+        bnb_result = None
 
     # Admin log
     admin_log = models.AdminLog(
@@ -2616,7 +2888,7 @@ def request_wallet_address(db: Session = Depends(database.get_db), current_user:
         target_type="MEMBER",
         target_id=str(current_user.id),
         action="AUTO_GENERATE_USDT_WALLET",
-        new_value=f"USDT wallet auto-issued (cash balance: ${float(cash_balance):.2f}): {result['address']}"
+        new_value=f"USDT ({network}) wallet auto-issued (cash balance: ${float(cash_balance):.2f}): {result['address']}"
     )
     db.add(admin_log)
 
@@ -2624,7 +2896,7 @@ def request_wallet_address(db: Session = Depends(database.get_db), current_user:
     notification = models.Notification(
         member_id=current_user.id,
         title="USDT Wallet Activated",
-        content=f"Your TeloxLife USDT wallet has been automatically created. Deposit address: {result['address']}. You can now receive and send USDT."
+        content=f"Your TeloxLife USDT ({network}) wallet has been automatically created. Deposit address: {result['address']}. You can now receive and send USDT."
     )
     db.add(notification)
     db.commit()
@@ -2632,8 +2904,10 @@ def request_wallet_address(db: Session = Depends(database.get_db), current_user:
     return {
         "message": "USDT wallet has been automatically issued!",
         "usdt_wallet_status": "APPROVED",
+        "network": network,
         "deposit_address": result["address"],
-        "derivation_index": result.get("derivation_index")
+        "derivation_index": result.get("derivation_index"),
+        "bnb_setup": bnb_result,
     }
 
 @app.post("/api/admin/users/{user_id}/approve-wallet")
@@ -2682,6 +2956,14 @@ def reject_wallet_request(user_id: UUID, req: dict, db: Session = Depends(databa
         
     reason = req.get("reason", "").strip() or "No reason provided"
     target_user.usdt_wallet_status = "REJECTED"
+
+    # Cancel any pending wallet-issuance request so the member can re-apply
+    pending_reqs = db.query(models.WalletIssuanceRequest).filter(
+        models.WalletIssuanceRequest.member_id == target_user.id,
+        models.WalletIssuanceRequest.status.in_(["PENDING_DEPOSIT", "DEPOSIT_RECEIVED"])
+    ).all()
+    for r in pending_reqs:
+        r.status = "CANCELLED"
     
     # Audit log
     admin_log = models.AdminLog(
@@ -2907,7 +3189,7 @@ def get_coin_airdrop_summary(db: Session = Depends(database.get_db), current_use
     """Get total coins distributed for accounting / public offering journal."""
     if not crud.is_admin(current_user):
         raise HTTPException(status_code=403, detail="Unauthorized")
-    
+
     total_coins = db.query(func.sum(models.Transaction.amount)).filter(
         models.Transaction.tx_type == 'COIN_AIRDROP'
     ).scalar() or 0
@@ -2915,6 +3197,22 @@ def get_coin_airdrop_summary(db: Session = Depends(database.get_db), current_use
     total_airdrop_count = db.query(models.Transaction).filter(
         models.Transaction.tx_type == 'COIN_AIRDROP'
     ).count()
+
+    # Active (non-expired) broadcast events
+    from datetime import datetime as _dt, timezone as _tz
+    now = _dt.now(_tz.utc)
+    active_events = db.query(models.AirdropEvent).filter(
+        models.AirdropEvent.expires_at > now
+    ).order_by(models.AirdropEvent.created_at.desc()).all()
+
+    active_events_payload = [{
+        "event_id": str(e.id),
+        "amount_per_member": float(e.amount_per_member),
+        "description": e.description,
+        "created_at": e.created_at.isoformat() if e.created_at else None,
+        "expires_at": e.expires_at.isoformat() if e.expires_at else None,
+        "claim_count": db.query(models.AirdropClaim).filter(models.AirdropClaim.event_id == e.id).count()
+    } for e in active_events]
 
     # Per-member breakdown
     member_coins = db.query(
@@ -2933,7 +3231,8 @@ def get_coin_airdrop_summary(db: Session = Depends(database.get_db), current_use
         "total_coins_distributed": float(total_coins),
         "total_airdrop_events": total_airdrop_count,
         "total_holders": len(holders),
-        "holders": holders
+        "holders": holders,
+        "active_events": active_events_payload
     }
 
 @app.get("/api/admin/reports")
@@ -3172,29 +3471,90 @@ def get_daily_sales_stats(db: Session = Depends(database.get_db), current_user: 
 from pydantic import BaseModel
 
 class AdminAirdropRequest(BaseModel):
-    email: str
+    email: str = ""
     amount: float
-    description: str
+    description: str = ""
+    target: str = "single"  # "single" or "all"
+    conductor_email: str = ""  # required when target == "all"
+
+
+class AirdropClaimRequest(BaseModel):
+    auth_code: str = ""
 
 @app.post("/api/admin/coin-airdrop")
 def admin_coin_airdrop(req: AdminAirdropRequest, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     if not crud.is_admin(current_user):
         raise HTTPException(status_code=403, detail="Unauthorized")
-    
-    # Locate recipient
+
+    if req.amount <= 0:
+        raise HTTPException(status_code=400, detail="Amount must be greater than zero")
+
+    if req.target == "all":
+        # Conductor-based event: admin picks a conductor, an auth code is sent to
+        # the conductor via system message, and members must enter the code to claim.
+        if not req.conductor_email or not req.conductor_email.strip():
+            raise HTTPException(status_code=400, detail="Conductor email is required for All Members airdrop")
+
+        conductor = db.query(models.Member).filter(
+            models.Member.email == req.conductor_email.strip()
+        ).first()
+        if not conductor:
+            raise HTTPException(status_code=404, detail="Conductor member not found")
+
+        from datetime import timedelta as _td
+        expires_at = datetime.now(timezone.utc) + _td(minutes=10)
+        description = req.description or "TeloX Coin Airdrop Event"
+
+        _code_chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        auth_code = "".join(secrets.choice(_code_chars) for _ in range(6))
+
+        event = models.AirdropEvent(
+            amount_per_member=req.amount,
+            description=description,
+            created_by_admin_id=current_user.id,
+            conductor_id=conductor.id,
+            auth_code=auth_code,
+            expires_at=expires_at
+        )
+        db.add(event)
+        db.flush()  # Get event.id
+
+        db.add(models.AdminLog(
+            admin_id=current_user.id,
+            target_type='AIRDROP_EVENT',
+            target_id=str(event.id),
+            action='COIN_AIRDROP_BROADCAST',
+            new_value=f"Conductor airdrop event: {req.amount} coins per member, conductor {conductor.email}, auth code {auth_code}, expires at {expires_at.isoformat()}. Memo: {description}"
+        ))
+
+        db.add(models.Notification(
+            member_id=conductor.id,
+            title="TeloX Coin Airdrop Auth Code",
+            content=f"You are the conductor for the TeloX Coin Airdrop event ({description}). Auth code: {auth_code}. Please notify qualified members off-line; they must enter this code to claim {req.amount} coins within 10 minutes."
+        ))
+
+        db.commit()
+        return {
+            "message": "Success",
+            "event_id": str(event.id),
+            "expires_at": expires_at.isoformat(),
+            "amount_per_member": float(req.amount),
+            "description": description,
+            "auth_code": auth_code,
+            "conductor_email": conductor.email
+        }
+
+    # Locate single recipient
     recipient = db.query(models.Member).filter(models.Member.email == req.email).first()
     if not recipient:
         raise HTTPException(status_code=404, detail="Recipient not found")
-    
-    if req.amount <= 0:
-        raise HTTPException(status_code=400, detail="Amount must be greater than zero")
-        
+
     old_coins = float(recipient.telox_coins or 0)
     new_coins = old_coins + req.amount
-    
+
     # Update recipient balance
     recipient.telox_coins = new_coins
-    
+
     # Create Transaction record
     tx = models.Transaction(
         member_id=recipient.id,
@@ -3204,7 +3564,7 @@ def admin_coin_airdrop(req: AdminAirdropRequest, db: Session = Depends(database.
         description=req.description or "Manual Admin Incentive Airdrop"
     )
     db.add(tx)
-    
+
     # Create Audit Log
     db.add(models.AdminLog(
         admin_id=current_user.id,
@@ -3213,9 +3573,102 @@ def admin_coin_airdrop(req: AdminAirdropRequest, db: Session = Depends(database.
         action='COIN_AIRDROP',
         new_value=f"Airdropped {req.amount} TeloX Coins to {recipient.email}. New Balance: {new_coins}. Memo: {req.description}"
     ))
-    
+
     db.commit()
     return {"message": "Success", "new_balance": new_coins}
+
+@app.get("/api/airdrop/pending")
+def get_pending_airdrop_events(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    """Return all active (non-expired) airdrop events the current member has not yet claimed."""
+    now = datetime.now(timezone.utc)
+
+    # Subquery: events already claimed by this member
+    claimed_subq = db.query(models.AirdropClaim.event_id).filter(
+        models.AirdropClaim.member_id == current_user.id
+    ).subquery()
+
+    events = db.query(models.AirdropEvent).filter(
+        models.AirdropEvent.expires_at > now,
+        ~models.AirdropEvent.id.in_(claimed_subq)
+    ).order_by(models.AirdropEvent.created_at.desc()).all()
+
+    return [{
+        "event_id": str(e.id),
+        "amount_per_member": float(e.amount_per_member),
+        "description": e.description,
+        "created_at": e.created_at.isoformat() if e.created_at else None,
+        "expires_at": e.expires_at.isoformat() if e.expires_at else None,
+        "seconds_remaining": max(0, int((e.expires_at - now).total_seconds())),
+        "requires_code": bool(e.auth_code)
+    } for e in events]
+
+
+@app.post("/api/airdrop/claim/{event_id}")
+def claim_airdrop_event(event_id: str, req: AirdropClaimRequest = AirdropClaimRequest(), db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    """Claim a pending airdrop event for the current member. Idempotent; expires after 10 min.
+    Code-gated events require the auth code issued to the conductor."""
+    try:
+        ev_uuid = UUID(event_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid event id")
+
+    event = db.query(models.AirdropEvent).filter(models.AirdropEvent.id == ev_uuid).first()
+    if not event:
+        raise HTTPException(status_code=404, detail="Airdrop event not found")
+
+    if event.auth_code:
+        if not req.auth_code or req.auth_code.strip().upper() != event.auth_code:
+            raise HTTPException(status_code=403, detail="Invalid auth code")
+
+    now = datetime.now(timezone.utc)
+    if event.expires_at <= now:
+        raise HTTPException(status_code=410, detail="Airdrop event has expired")
+
+    # Idempotency: already claimed?
+    existing = db.query(models.AirdropClaim).filter(
+        models.AirdropClaim.event_id == event.id,
+        models.AirdropClaim.member_id == current_user.id
+    ).first()
+    if existing:
+        return {
+            "message": "Already claimed",
+            "new_balance": float(current_user.telox_coins or 0),
+            "amount": float(existing.amount_snapshot or event.amount_per_member)
+        }
+
+    amount = Decimal(str(event.amount_per_member))
+
+    # Credit member's coin balance
+    current_user.telox_coins = (current_user.telox_coins or Decimal("0")) + amount
+    new_balance = float(current_user.telox_coins)
+
+    # Create transaction record
+    tx = models.Transaction(
+        member_id=current_user.id,
+        tx_type="COIN_AIRDROP",
+        amount=amount,
+        currency="COIN",
+        description=f"TeloX Coin Airdrop Event: {event.description or 'Airdrop'} (Event {str(event.id)[:8]})"
+    )
+    db.add(tx)
+    db.flush()
+
+    # Record claim
+    claim = models.AirdropClaim(
+        event_id=event.id,
+        member_id=current_user.id,
+        transaction_id=tx.id,
+        amount_snapshot=event.amount_per_member
+    )
+    db.add(claim)
+    db.commit()
+
+    return {
+        "message": "Success",
+        "amount": amount,
+        "new_balance": new_balance
+    }
+
 
 if __name__ == "__main__":
     import uvicorn
@@ -3307,14 +3760,50 @@ def admin_list_email_requests(status: Optional[str] = None, db: Session = Depend
     query = db.query(models.EmailRequest).order_by(models.EmailRequest.created_at.desc())
     if status:
         query = query.filter(models.EmailRequest.status == status)
-    return query.all()
+    rows = query.all()
+    out = []
+    for r in rows:
+        m = r.member
+        out.append({
+            "id": r.id,
+            "member_id": r.member_id,
+            "requested_address": r.requested_address,
+            "status": r.status,
+            "reason": r.reason,
+            "admin_notes": r.admin_notes,
+            "created_at": r.created_at,
+            "reviewed_at": r.reviewed_at,
+            "reviewed_by": r.reviewed_by,
+            "member_name": m.full_name if m else None,
+            "member_telox_id": m.telox_id if m else None,
+            "member_email": m.email if m else None,
+        })
+    return out
 
 @app.get("/api/admin/email/accounts", response_model=List[schemas.EmailAccountResponse])
 def admin_list_email_accounts(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     """Admin: list all email accounts."""
     if not crud.is_admin(current_user):
         raise HTTPException(status_code=403, detail="Admin only")
-    return db.query(models.EmailAccount).order_by(models.EmailAccount.created_at.desc()).all()
+    rows = db.query(models.EmailAccount).order_by(models.EmailAccount.created_at.desc()).all()
+    out = []
+    for a in rows:
+        m = a.member
+        out.append({
+            "id": a.id,
+            "member_id": a.member_id,
+            "email_address": a.email_address,
+            "status": a.status,
+            "quota_mb": a.quota_mb,
+            "used_mb": a.used_mb,
+            "created_at": a.created_at,
+            "approved_at": a.approved_at,
+            "approved_by": a.approved_by,
+            "member_name": m.full_name if m else None,
+            "member_telox_id": m.telox_id if m else None,
+            "member_email": m.email if m else None,
+        })
+    return out
 
 @app.patch("/api/admin/email/accounts/{account_id}", response_model=schemas.EmailAccountResponse)
 def admin_update_email_account(account_id: UUID, req: schemas.EmailAccountUpdate, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
@@ -3341,7 +3830,7 @@ def admin_review_email_request(request_id: UUID, req: schemas.EmailRequestReview
     
     email_request = db.query(models.EmailRequest).filter(
         models.EmailRequest.id == request_id
-    ).first()
+    ).with_for_update().first()
     if not email_request:
         raise HTTPException(status_code=404, detail="Request not found")
     if email_request.status != "PENDING":
@@ -3352,48 +3841,80 @@ def admin_review_email_request(request_id: UUID, req: schemas.EmailRequestReview
     email_request.reviewed_at = datetime.now(timezone.utc)
     email_request.reviewed_by = current_user.id
     
-    if req.status == "APPROVED":
-        # Create email account
-        full_email = f"{email_request.requested_address}@teloxlife.com"
-        import secrets
-        password = secrets.token_urlsafe(16)
-        password_hash = auth.get_password_hash(password)
+    try:
+        if req.status == "APPROVED":
+            existing_account = db.query(models.EmailAccount).filter(
+                models.EmailAccount.member_id == email_request.member_id
+            ).first()
+            if existing_account:
+                raise HTTPException(status_code=409, detail=f"Member already has an email account: {existing_account.email_address}")
+            
+            # Create email account
+            full_email = f"{email_request.requested_address}@teloxlife.com"
+            password = secrets.token_urlsafe(16)
+            password_hash = auth.get_password_hash(password)
+            
+            email_account = models.EmailAccount(
+                member_id=email_request.member_id,
+                email_address=full_email,
+                password_hash=password_hash,
+                status="ACTIVE",
+                approved_at=datetime.now(timezone.utc),
+                approved_by=current_user.id
+            )
+            db.add(email_account)
+            
+            # Replace member's primary login email with the new @teloxlife.com address
+            original_email = email_request.member.email
+            email_request.member.email = full_email
+            
+            # Notify member with credentials
+            db.add(models.Notification(
+                member_id=email_request.member_id,
+                title="Email Request Approved!",
+                content=f"Your @teloxlife.com email has been created: {full_email}\nTemporary password: {password}\nPlease log in to webmail and change your password immediately."
+            ))
+            
+            # Send email with credentials to the original address so they can access the new account
+            from email_utils import send_email
+            send_email(
+                original_email,
+                "Your TeloxLife Email Account Created",
+                f"Your @teloxlife.com email has been approved and created!\n\nEmail: {full_email}\nTemporary password: {password}\n\nLog in at https://mail.teloxlife.com and change your password immediately.",
+                "info@teloxlife.com",
+                content_type="plain"
+            )
+            
+            # Notify all admins about the activation
+            admins = db.query(models.Member).filter(models.Member.is_admin == True).all()
+            for admin in admins:
+                db.add(models.Notification(
+                    member_id=admin.id,
+                    title="Email Request Approved",
+                    content=f"Email activated: {full_email} for {email_request.member.full_name or original_email} (ID: {email_request.member.telox_id})."
+                ))
         
-        email_account = models.EmailAccount(
-            member_id=email_request.member_id,
-            email_address=full_email,
-            password_hash=password_hash,
-            status="ACTIVE",
-            approved_at=datetime.now(timezone.utc),
-            approved_by=current_user.id
-        )
-        db.add(email_account)
+        else:
+            # Notify member of rejection
+            db.add(models.Notification(
+                member_id=email_request.member_id,
+                title="Email Request Update",
+                content=f"Your request for {email_request.requested_address}@teloxlife.com was {req.status.lower()}."
+            ))
+            
+            # Notify all admins about the rejection
+            admins = db.query(models.Member).filter(models.Member.is_admin == True).all()
+            for admin in admins:
+                db.add(models.Notification(
+                    member_id=admin.id,
+                    title="Email Request Rejected",
+                    content=f"Email request for {email_request.requested_address}@teloxlife.com was rejected by {current_user.full_name or current_user.email}."
+                ))
         
-        # Notify member with credentials
-        db.add(models.Notification(
-            member_id=email_request.member_id,
-            title="Email Request Approved!",
-            content=f"Your @teloxlife.com email has been created: {full_email}\nTemporary password: {password}\nPlease log in to webmail and change your password immediately."
-        ))
-        
-        # Send email with credentials
-        from email_utils import send_email
-        send_email(
-            email_request.member.email,
-            "Your TeloxLife Email Account Created",
-            f"Your @teloxlife.com email has been approved and created!\n\nEmail: {full_email}\nTemporary password: {password}\n\nLog in at https://mail.teloxlife.com and change your password immediately.",
-            "admin@teloxlife.com"
-        )
-    
-    else:
-        # Notify member of rejection
-        db.add(models.Notification(
-            member_id=email_request.member_id,
-            title="Email Request Update",
-            content=f"Your request for {email_request.requested_address}@teloxlife.com was {req.status.lower()}."
-        ))
-    
-    db.commit()
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Member already has an email account")
     db.refresh(email_request)
     return email_request
 
@@ -3803,3 +4324,239 @@ def submit_contact_form(
         return {"status": "success", "message": "Your message has been sent."}
     else:
         raise HTTPException(status_code=500, detail="Failed to send message. Please try again later.")
+
+
+# ── Supply Chain Allocation System ──
+
+PACIFIC_TZ = pytz.timezone("America/Los_Angeles")
+SUPPLY_CHAIN_START = PACIFIC_TZ.localize(datetime(2026, 8, 1, 0, 0, 0))
+TEMP_CODE_MINUTES = 15
+
+
+def _random_temp_code(length=6):
+    import secrets
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+def _secure_link(supplier: models.SupplyChainSupplier) -> str:
+    return f"/static/supply_chains.html?s={supplier.id}&k={supplier.access_key or ''}"
+
+
+def _supplier_status(db: Session, supplier: models.SupplyChainSupplier):
+    now_pacific = datetime.now(PACIFIC_TZ)
+    pct = float(supplier.allocation_pct or 25.00)
+    configured = {p.product_id for p in supplier.products}
+    if now_pacific < SUPPLY_CHAIN_START or not configured:
+        return {
+            "active": now_pacific >= SUPPLY_CHAIN_START,
+            "message": "Supply chain allocation starts August 1, 2026 (Pacific Time)" if now_pacific < SUPPLY_CHAIN_START else None,
+            "supplier": supplier.company_name or supplier.username,
+            "allocation_pct": pct,
+            "products": [],
+            "total_sales": 0.00,
+            "allocation_amount": 0.00,
+            "period_start": SUPPLY_CHAIN_START.isoformat(),
+            "period_end": now_pacific.isoformat()
+        }
+    rows = db.query(
+        models.Product.id,
+        models.Product.name_en,
+        models.Product.name_ko,
+        func.coalesce(func.sum(models.OrderItem.subtotal), 0),
+        func.coalesce(func.sum(models.OrderItem.quantity), 0)
+    ).join(models.OrderItem, models.OrderItem.product_id == models.Product.id) \
+     .join(models.Order, models.Order.id == models.OrderItem.order_id) \
+     .filter(
+         models.Order.created_at >= SUPPLY_CHAIN_START,
+         models.Order.status.in_(["COMPLETED", "PAID"])
+     ).group_by(models.Product.id, models.Product.name_en, models.Product.name_ko) \
+     .order_by(models.Product.id).all()
+    product_sales = []
+    total_sales = 0.0
+    for pid, name_en, name_ko, sales, qty in rows:
+        if pid not in configured:
+            continue
+        s = float(sales)
+        total_sales += s
+        product_sales.append({
+            "product_id": pid,
+            "name_en": name_en,
+            "name_ko": name_ko,
+            "sales": round(s, 2),
+            "qty": int(qty)
+        })
+    total_sales = round(total_sales, 2)
+    return {
+        "active": True,
+        "supplier": supplier.company_name or supplier.username,
+        "allocation_pct": pct,
+        "products": product_sales,
+        "total_sales": total_sales,
+        "allocation_amount": round(total_sales * pct / 100, 2),
+        "period_start": SUPPLY_CHAIN_START.isoformat(),
+        "period_end": now_pacific.isoformat()
+    }
+
+
+@app.post("/api/supply-chain/access")
+def supply_chain_access(req: dict, db: Session = Depends(database.get_db)):
+    """Validate the supplier's secure link (s + k) and one-time temporary auth code."""
+    supplier_id = str(req.get("supplier_id", "")).strip()
+    access_key = str(req.get("access_key", "")).strip()
+    code = str(req.get("code", "")).strip().upper()
+    supplier = db.query(models.SupplyChainSupplier).filter(models.SupplyChainSupplier.id == supplier_id).first()
+    if (not supplier or not supplier.access_key or supplier.access_key != access_key
+            or not supplier.is_active):
+        raise HTTPException(status_code=401, detail="Invalid access link")
+    now = datetime.now(timezone.utc)
+    if (not supplier.temp_code or supplier.temp_code != code
+            or not supplier.temp_code_expires or now > supplier.temp_code_expires):
+        raise HTTPException(status_code=401, detail="Invalid or expired authentication code. Please contact your admin for a new code.")
+    token = auth.create_access_token(
+        data={"sub": supplier.username, "supplier_id": str(supplier.id), "type": "supplier"},
+        expires_delta=timedelta(minutes=TEMP_CODE_MINUTES)
+    )
+    return {"token": token, "status": _supplier_status(db, supplier)}
+
+
+def get_current_supplier(token: str = Depends(OAuth2PasswordBearer(tokenUrl="/api/supply-chain/access")), db: Session = Depends(database.get_db)):
+    from jose import JWTError, jwt
+    try:
+        payload = jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
+        if payload.get("type") != "supplier":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        supplier_id = payload.get("supplier_id")
+        username = payload.get("sub")
+        supplier = db.query(models.SupplyChainSupplier).filter(
+            models.SupplyChainSupplier.id == supplier_id,
+            models.SupplyChainSupplier.username == username,
+            models.SupplyChainSupplier.is_active == True
+        ).first()
+        if not supplier:
+            raise HTTPException(status_code=401, detail="Supplier not found")
+        return supplier
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
+@app.get("/api/supply-chain/status")
+def supply_chain_status(current_supplier: models.SupplyChainSupplier = Depends(get_current_supplier), db: Session = Depends(database.get_db)):
+    return _supplier_status(db, current_supplier)
+
+
+def _apply_supplier_products(db: Session, supplier: models.SupplyChainSupplier, product_ids):
+    supplier.products = []
+    for pid in (product_ids or []):
+        supplier.products.append(models.SupplyChainSupplierProduct(supplier_id=supplier.id, product_id=int(pid)))
+
+
+@app.get("/api/admin/suppliers")
+def admin_get_suppliers(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    if not crud.is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Unauthorized")
+    suppliers = db.query(models.SupplyChainSupplier).order_by(
+        models.SupplyChainSupplier.created_at.desc()
+    ).all()
+    products = db.query(models.Product).order_by(models.Product.id).all()
+    return {
+        "products": [{
+            "id": p.id,
+            "name_en": p.name_en,
+            "name_ko": p.name_ko,
+            "price": float(p.price or 0)
+        } for p in products],
+        "suppliers": [{
+            "id": str(s.id),
+            "username": s.username,
+            "company_name": s.company_name,
+            "is_active": bool(s.is_active),
+            "allocation_pct": float(s.allocation_pct or 25.00),
+            "product_ids": [p.product_id for p in s.products],
+            "temp_code": s.temp_code,
+            "temp_code_expires": format_dt(s.temp_code_expires),
+            "secure_link": _secure_link(s),
+            "created_at": format_dt(s.created_at)
+        } for s in suppliers]
+    }
+
+
+@app.post("/api/admin/suppliers")
+def admin_create_supplier(req: dict, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    if not crud.is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Unauthorized")
+    import secrets as _secrets
+    company_name = str(req.get("company_name", "")).strip()
+    if not company_name:
+        raise HTTPException(status_code=400, detail="Company name is required")
+    base = str(req.get("username", "")).strip() or company_name
+    username = base
+    while db.query(models.SupplyChainSupplier).filter(models.SupplyChainSupplier.username == username).first():
+        username = f"{base}_{_secrets.token_hex(2)}"
+    supplier = models.SupplyChainSupplier(
+        username=username,
+        password_hash=None,
+        company_name=company_name,
+        is_active=True,
+        access_key=_secrets.token_urlsafe(16),
+        allocation_pct=Decimal(str(req.get("allocation_pct", 25.00)))
+    )
+    db.add(supplier)
+    db.commit()
+    db.refresh(supplier)
+    _apply_supplier_products(db, supplier, req.get("product_ids"))
+    db.add(models.AdminLog(
+        admin_id=current_user.id,
+        target_type="SUPPLIER",
+        target_id=str(supplier.id),
+        action="SUPPLIER_CREATE",
+        new_value=f"Created supplier: {company_name} ({float(supplier.allocation_pct or 25.00)}%)"
+    ))
+    db.commit()
+    return {
+        "id": str(supplier.id),
+        "username": supplier.username,
+        "company_name": supplier.company_name,
+        "is_active": True,
+        "allocation_pct": float(supplier.allocation_pct or 25.00),
+        "secure_link": _secure_link(supplier)
+    }
+
+
+@app.patch("/api/admin/suppliers/{supplier_id}")
+def admin_update_supplier(supplier_id: str, req: dict, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    if not crud.is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Unauthorized")
+    supplier = db.query(models.SupplyChainSupplier).filter(models.SupplyChainSupplier.id == supplier_id).first()
+    if not supplier:
+        raise HTTPException(status_code=404, detail="Supplier not found")
+    if "company_name" in req:
+        supplier.company_name = str(req.get("company_name", "")).strip() or supplier.company_name
+    if "allocation_pct" in req:
+        supplier.allocation_pct = Decimal(str(req.get("allocation_pct", 25.00)))
+    if "is_active" in req:
+        supplier.is_active = bool(req.get("is_active"))
+    if "product_ids" in req:
+        _apply_supplier_products(db, supplier, req.get("product_ids"))
+    db.commit()
+    return {"id": str(supplier.id), "username": supplier.username, "company_name": supplier.company_name,
+            "is_active": bool(supplier.is_active), "allocation_pct": float(supplier.allocation_pct or 25.00)}
+
+
+@app.post("/api/admin/suppliers/{supplier_id}/code")
+def admin_generate_supplier_code(supplier_id: str, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    if not crud.is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Unauthorized")
+    supplier = db.query(models.SupplyChainSupplier).filter(models.SupplyChainSupplier.id == supplier_id).first()
+    if not supplier:
+        raise HTTPException(status_code=404, detail="Supplier not found")
+    supplier.temp_code = _random_temp_code()
+    supplier.temp_code_expires = datetime.now(timezone.utc) + timedelta(minutes=TEMP_CODE_MINUTES)
+    db.commit()
+    db.refresh(supplier)
+    return {
+        "id": str(supplier.id),
+        "temp_code": supplier.temp_code,
+        "temp_code_expires": format_dt(supplier.temp_code_expires),
+        "secure_link": _secure_link(supplier)
+    }

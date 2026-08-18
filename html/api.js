@@ -65,17 +65,11 @@ const api = {
     async processPayout(payoutId, status) {
         return apiCall(`/api/admin/payouts/${payoutId}/process`, 'POST', { status });
     },
-    async getAdminUsers(page = 1, per_page = 50, q = '') {
-        const params = new URLSearchParams({page, per_page});
-        if (q) params.set('q', q);
-        const resp = await apiCall(`/api/admin/users?${params}`);
-        if (resp && resp.data) { window._adminPag.users = resp; return resp.data; }
-        return resp;
+    async getAdminUsers(page = 1, per_page = 200) {
+        return apiCall(`/api/admin/users?page=${page}&per_page=${per_page}`);
     },
-    async getAdminOrders(page = 1, per_page = 50) {
-        const resp = await apiCall(`/api/admin/orders?page=${page}&per_page=${per_page}`);
-        if (resp && resp.data) { window._adminPag.orders = resp; return resp.data; }
-        return resp;
+    async getAdminOrders() {
+        return apiCall('/api/admin/orders');
     },
     async getAdminStats() {
         return apiCall('/api/admin/stats');
@@ -116,10 +110,8 @@ const api = {
     async getAdminOrderDetail(orderId) {
         return apiCall(`/api/admin/orders/${orderId}`);
     },
-    async getAdminTransactions(txType, page = 1, per_page = 50) {
-        const resp = await apiCall(`/api/admin/transactions?page=${page}&per_page=${per_page}`, 'POST', { tx_type: txType });
-        if (resp && resp.data) { window._adminPag.transactions = resp; return resp.data; }
-        return resp;
+    async getAdminTransactions(txType) {
+        return apiCall('/api/admin/transactions', 'POST', { tx_type: txType });
     },
     async updateAdminTransaction(txId, data) {
         return apiCall(`/api/admin/transactions/${txId}`, 'POST', data);
@@ -157,8 +149,20 @@ const api = {
     async getCoinAirdropSummary() {
         return apiCall('/api/admin/coin-airdrop-summary');
     },
-    async adminAirdropCoins(email, amount, description) {
-        return apiCall('/api/admin/coin-airdrop', 'POST', { email, amount: parseFloat(amount), description });
+    async adminAirdropCoins(email, amount, description, target = 'single', conductorEmail = '') {
+        return apiCall('/api/admin/coin-airdrop', 'POST', {
+            email,
+            amount: parseFloat(amount),
+            description,
+            target,
+            conductor_email: conductorEmail
+        });
+    },
+    async getPendingAirdropEvents() {
+        return apiCall('/api/airdrop/pending');
+    },
+    async claimAirdropEvent(eventId, authCode = '') {
+        return apiCall(`/api/airdrop/claim/${eventId}`, 'POST', { auth_code: authCode });
     },
     async processManualPayout(data) {
         return apiCall('/api/admin/manual-payout', 'POST', data);
@@ -188,8 +192,8 @@ const api = {
     async adminProcessUsdtWithdrawal(txId, action) {
         return apiCall(`/api/admin/usdt-withdrawals/${txId}/process`, 'POST', { action });
     },
-    async getAdminHighRankers(page = 1, per_page = 25) {
-        return apiCall(`/api/admin/high-rankers?page=${page}&per_page=${per_page}`);
+    async getAdminHighRankers() {
+        return apiCall('/api/admin/high-rankers');
     },
     // Email & Webmail APIs
     async requestEmailAddress(requestedAddress, reason = '') {
@@ -225,6 +229,5 @@ const api = {
     }
 };
 
-window._adminPag = {};
 window.api = api;
 window.apiCall = apiCall;

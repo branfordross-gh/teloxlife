@@ -65,6 +65,26 @@ const trxPriceResp = await fetch('https://api.coinbase.com/v2/prices/TRX-USD/spo
 ```
 This is CORS-enabled and legal worldwide.
 
+#### D. 2-Step External Withdrawal Routing (enforced)
+External withdrawals NEVER leave the corporate wallet directly to an external address. Every external transfer routes through the member's own custodial wallet:
+
+```
+corporate wallet (index 6)
+    → (step 1: USDT)  member's custodial wallet (usdt_deposit_address / usdt_bep20_deposit_address)
+    → (step 2: USDT)  external destination address
+```
+
+* **Step 1:** `two_step_external_withdraw()` broadcasts USDT from the corporate wallet (network index 6) to the member's custodial wallet.
+* **Gas funding:** if the member's custodial wallet lacks native gas to broadcast, the corporate wallet funds it first — **45 TRX** on TRC-20 (`/wallet/send-trx`) or **0.001 BNB** on BEP-20 (`/wallet/bep20/send-bnb`).
+* **Step 2:** the member's custodial wallet broadcasts out using its own derivation index (`usdt_derivation_index` / `usdt_bep20_derivation_index`) to the external `to_address`.
+* **Failure handling:** if step 2 fails, the member wallet is swept back to corporate (`/wallet/sweep`) and the member is fully refunded.
+* **Flat fees (per withdrawal, no percentage):**
+  * Withdrawal fee: **$5.00** first external withdrawal, **$3.00** subsequent (`EXTERNAL_FEE_FIRST` / `EXTERNAL_FEE_SUBSEQUENT`).
+  * Gas fee: **$7.00** per TRC-20 withdrawal, **$1.50** per BEP-20 withdrawal (`GAS_FEE_TRC20_USDT` / `GAS_FEE_BEP20_USDT`).
+  * The gas fee is deducted from the member's `crypto_wallet` first, falling back to `cash_wallet` (`_charge_member_gas_fee`).
+  * Minimum withdrawal: **$100.00 USDT** (`MIN_EXTERNAL_WITHDRAWAL_AMOUNT`).
+* **Entry points:** member `/api/wallet/usdt-withdraw` and admin `/api/admin/usdt-withdrawals/{tx_id}/process` both enforce 2-step routing.
+
 ---
 
 ## Part 2: Admin & User Guide (English)
@@ -79,12 +99,13 @@ This is CORS-enabled and legal worldwide.
   * **Trigger:** Applies if you choose not to request a TeloX-issued system wallet.
   * **Processing:** Admin marks the payout request as PAID and processes the funds manually outside the system.
 
-### 2. On-Chain USDT Withdrawals
-* **Rule:** 1% of the withdrawal amount, subject to a minimum floor.
-* **Minimum Floors:**
-  * **$5.00 USDT** floor when the TeloX corporate wallet has sufficient staked TRON Energy.
-  * **$10.00 USDT** floor when corporate energy is depleted (to cover TRX burn network gas costs).
-* **Processing:** Executed automatically and instantly via the corporate wallet.
+### 2. On-Chain USDT Withdrawals (External Wallets)
+* **Rule:** Flat fees — no percentage. Withdrawals route in **2 steps**: corporate wallet → your custodial wallet → external destination (never direct from corporate).
+* **Withdrawal fee:** **$5.00 USDT** (first external withdrawal) / **$3.00 USDT** (subsequent).
+* **Gas fee:** **$7.00 USDT** per TRC-20 withdrawal, **$1.50 USDT** per BEP-20 withdrawal.
+  * If your custodial wallet lacks native gas, the corporate wallet funds it (45 TRX / 0.001 BNB) so the transfer can complete.
+* **Minimum withdrawal:** **$100.00 USDT**.
+* **Processing:** Executed automatically and instantly on request (no manual approval). Supports both TRC-20 (T...) and BEP-20 (0x...) destinations.
 
 ---
 
@@ -105,8 +126,9 @@ This is CORS-enabled and legal worldwide.
 > 현금 출금 시 적용되는 10% 수수료를 8%로 낮추려면, 출금 탭에서 **'TeloX 전용 온체인 지갑 발급 요청'**을 완료한 뒤 승인이 나면 출금을 신청하십시오.
 
 ### 2. 온체인 USDT 출금 (외부 지갑으로 송금)
-* **수수료 규정:** 신청 금액의 **1%**가 플랫폼 가스 수수료로 차감됩니다.
-* **최소 차감 기준 (수수료 하한선):**
-  * **에너지 보유 시:** 최소 **$5.00 USDT** 부과 (TeloX 본사 지갑에 스테이킹된 에너지가 충분할 경우).
-  * **에너지 고갈 시:** 최소 **$10.00 USDT** 부과 (네트워크 상에서 TRX 소모가 불가피할 경우).
-* **지급 방식:** 신청 시 TeloX 법인 지갑에서 가스비를 대납하며 즉시 자동 송금됩니다.
+* **수수료 규정:** 비율이 아닌 **정액제**이며, 모든 외부 송금은 **2단계**(법인 지갑 → 회원 보유 지갑 → 외부 지갑)로 진행됩니다. 법인 지갑에서 외부 주소로 직접 나가지 않습니다.
+* **출금 수수료:** 첫 외부 출금 **$5.00 USDT** / 이후 **$3.00 USDT**.
+* **가스 수수료:** TRC-20 출금 건당 **$7.00 USDT**, BEP-20 출금 건당 **$1.50 USDT**.
+  * 회원 보유 지갑의 네이티브 가스가 부족하면 법인 지갑이 가스를 지원(45 TRX / 0.001 BNB)하여 전송이 완료됩니다.
+* **최소 출금 금액:** **$100.00 USDT**.
+* **지급 방식:** 별도 승인 없이 신청 즉시 자동 처리되며, TRC-20(T...) 및 BEP-20(0x...) 목적지를 모두 지원합니다.

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TeloX Supply Chain Portal</title>
+<style>
+:root {
+    --bg-primary: #0a0a0f;
+    --bg-secondary: #12121a;
+    --bg-card: #1a1a2e;
+    --text-primary: #f0f0f5;
+    --text-secondary: #8888a0;
+    --accent-gold: #d4af37;
+    --accent-green: #22c55e;
+    --border-light: rgba(255,255,255,0.06);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg-primary); color: var(--text-primary); min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+.container { width: 100%; max-width: 520px; padding: 20px; }
+.card { background: var(--bg-card); border: 1px solid var(--border-light); border-radius: 16px; padding: 28px; }
+.logo { text-align: center; margin-bottom: 20px; }
+.logo h1 { font-size: 1.5rem; color: var(--accent-gold); font-weight: 700; letter-spacing: -0.5px; }
+.logo span { font-size: 0.75rem; color: var(--text-secondary); }
+.form-group { margin-bottom: 14px; }
+label { display: block; font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 6px; }
+input { width: 100%; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-light); background: var(--bg-secondary); color: var(--text-primary); font-size: 0.95rem; letter-spacing: 2px; text-align: center; text-transform: uppercase; outline: none; transition: border-color 0.2s; }
+input:focus { border-color: var(--accent-gold); }
+.btn { width: 100%; padding: 13px; border-radius: 8px; border: none; font-size: 0.95rem; font-weight: 600; cursor: pointer; transition: opacity 0.2s; }
+.btn-primary { background: var(--accent-gold); color: #000; }
+.btn-primary:hover { opacity: 0.9; }
+.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+.error { color: #ef4444; font-size: 0.8rem; margin-top: 10px; text-align: center; }
+.code-screen { display: none; }
+.code-screen.active { display: block; }
+.dashboard { display: none; }
+.dashboard.active { display: block; }
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+.header h2 { font-size: 1.05rem; }
+.header .supplier-name { font-size: 0.75rem; color: var(--accent-gold); margin-top: 2px; }
+.stat { background: var(--bg-secondary); border: 1px solid var(--border-light); border-radius: 12px; padding: 18px; margin-bottom: 12px; }
+.stat-label { font-size: 0.75rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+.stat-value { font-size: 1.7rem; font-weight: 800; color: var(--accent-gold); }
+.stat-value.green { color: var(--accent-green); }
+.stat-sub { font-size: 0.7rem; color: var(--text-secondary); margin-top: 4px; }
+table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 0.8rem; }
+th { text-align: left; padding: 8px; color: var(--text-secondary); font-weight: 600; border-bottom: 1px solid var(--border-light); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.3px; }
+td { padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+td.num, th.num { text-align: right; }
+.loading { text-align: center; padding: 40px; color: var(--text-secondary); font-size: 0.9rem; }
+.hint { font-size: 0.7rem; color: var(--text-secondary); text-align: center; margin-top: 14px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="card">
+        <div class="logo">
+            <h1>TeloX</h1>
+            <span>Supply Chain Portal</span>
+        </div>
+
+        <div id="code-screen" class="code-screen">
+            <div class="form-group">
+                <label>Authentication Code</label>
+                <input type="text" id="auth-code" placeholder="••••••" maxlength="6" autocomplete="one-time-code" onkeydown="if(event.key==='Enter') verifyCode()">
+            </div>
+            <button class="btn btn-primary" id="code-btn" onclick="verifyCode()">Verify &amp; View Allocation</button>
+            <div id="code-error" class="error"></div>
+        </div>
+
+        <div id="dashboard" class="dashboard">
+            <div class="header">
+                <div>
+                    <h2>My Allocation</h2>
+                    <div class="supplier-name" id="supplier-name"></div>
+                </div>
+                <button class="btn" style="width:auto; padding:6px 14px; background:transparent; border:1px solid var(--border-light); color:var(--text-secondary); font-size:0.75rem;" onclick="refresh()">↻ Refresh</button>
+            </div>
+            <div id="dashboard-content">
+                <div class="loading">Loading...</div>
+            </div>
+            <div class="hint">Showing current numbers only &mdash; updated live since Aug 1, 2026 (Pacific Time).</div>
+        </div>
+    </div>
+</div>
+
+<script>
+const API_BASE = '/api';
+const params = new URLSearchParams(window.location.search);
+const supplierId = params.get('s') || '';
+const accessKey = params.get('k') || '';
+let token = sessionStorage.getItem('supply_token');
+
+function showCodeError(msg) {
+    document.getElementById('code-error').textContent = msg || '';
+}
+
+function showCode() {
+    document.getElementById('code-screen').classList.add('active');
+    document.getElementById('dashboard').classList.remove('active');
+    document.getElementById('auth-code').value = '';
+    document.getElementById('auth-code').focus();
+}
+
+async function verifyCode() {
+    const code = document.getElementById('auth-code').value.trim().toUpperCase();
+    const btn = document.getElementById('code-btn');
+    if (!code) return showCodeError('Please enter your authentication code');
+    btn.disabled = true;
+    btn.textContent = 'Verifying...';
+    showCodeError('');
+    try {
+        const resp = await fetch(API_BASE + '/supply-chain/access', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({supplier_id: supplierId, access_key: accessKey, code: code})
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || 'Verification failed');
+        token = data.token;
+        sessionStorage.setItem('supply_token', token);
+        showDashboard(data.status);
+    } catch (e) {
+        showCodeError(e.message);
+        sessionStorage.removeItem('supply_token');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Verify &amp; View Allocation';
+    }
+}
+
+function showDashboard(status) {
+    document.getElementById('code-screen').classList.remove('active');
+    document.getElementById('dashboard').classList.add('active');
+    document.getElementById('supplier-name').textContent = status.supplier || '';
+    renderStatus(status);
+}
+
+function renderStatus(status) {
+    const content = document.getElementById('dashboard-content');
+    if (!status.active) {
+        content.innerHTML = `
+            <div class="stat">
+                <div class="stat-label">Total Sales (since Aug 1, 2026)</div>
+                <div class="stat-value green">$0.00</div>
+            </div>
+            <div style="text-align:center; padding:16px; font-size:0.85rem; color:var(--text-secondary);">${status.message || 'Allocation not active yet.'}</div>
+        `;
+        return;
+    }
+    const pct = status.allocation_pct;
+    const products = (status.products || []);
+    const rows = products.map(p => `
+        <tr>
+            <td>${p.name_en || 'Product ' + p.product_id}</td>
+            <td class="num">${p.qty}</td>
+            <td class="num">$${p.sales.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+        </tr>
+    `).join('');
+    content.innerHTML = `
+        <div class="stat">
+            <div class="stat-label">My Product Sales (since Aug 1, 2026)</div>
+            <div class="stat-value green">$${status.total_sales.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
+            <div class="stat-sub">${products.length} product(s) configured</div>
+        </div>
+        ${products.length ? `
+        <table>
+            <tr><th>Product</th><th class="num">Qty</th><th class="num">Sales</th></tr>
+            ${rows}
+        </table>
+        <div style="height:12px;"></div>` : ''}
+        <div class="stat">
+            <div class="stat-label">My Allocation (${pct}%)</div>
+            <div class="stat-value">$${status.allocation_amount.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
+            <div class="stat-sub">Accumulating since ${new Date(status.period_start).toLocaleDateString()}</div>
+        </div>
+    `;
+}
+
+async function refresh() {
+    const content = document.getElementById('dashboard-content');
+    try {
+        const resp = await fetch(API_BASE + '/supply-chain/status', {
+            headers: {'Authorization': 'Bearer ' + token}
+        });
+        if (resp.status === 401) {
+            sessionStorage.removeItem('supply_token');
+            token = null;
+            showCode();
+            return;
+        }
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || 'Failed to load');
+        renderStatus(data);
+    } catch (e) {
+        content.innerHTML = `<div class="error">${e.message}</div>`;
+    }
+}
+
+if (!supplierId || !accessKey) {
+    document.getElementById('code-screen').classList.add('active');
+    showCodeError('This link is invalid or incomplete. Please use the secure link provided by your admin.');
+} else if (token) {
+    (async () => {
+        try {
+            const resp = await fetch(API_BASE + '/supply-chain/status', {headers: {'Authorization': 'Bearer ' + token}});
+            if (resp.ok) {
+                const data = await resp.json();
+                showDashboard(data);
+            } else {
+                sessionStorage.removeItem('supply_token');
+                token = null;
+                showCode();
+            }
+        } catch (e) {
+            sessionStorage.removeItem('supply_token');
+            token = null;
+            showCode();
+        }
+    })();
+} else {
+    document.getElementById('code-screen').classList.add('active');
+    document.getElementById('auth-code').focus();
+}
+</script>
+</body>
+</html>

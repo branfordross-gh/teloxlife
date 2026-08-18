@@ -17,7 +17,12 @@ def run_clawback(dry_run=True):
         total_recovered = Decimal('0.00')
         
         for m in members:
-            sponsoring_count = db.query(models.Member).filter(models.Member.sponsor_id == m.id).count()
+            # Count direct sponsors with real purchase activity (>= $500).
+            # Empty/new accounts (sponsored but no purchase >= $500) do NOT count.
+            sponsoring_count = db.query(models.Member).filter(
+                models.Member.sponsor_id == m.id,
+                models.Member.highest_purchase >= 500
+            ).count()
             
             # Sum current rank bonuses
             rank_bonus_sum = db.query(func.sum(models.Transaction.amount)).filter(

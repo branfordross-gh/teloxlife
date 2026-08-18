@@ -20,7 +20,7 @@ SENDER_ADMIN = os.getenv("SENDER_ADMIN", "info@teloxlife.com")
 SENDER_DEFAULT = os.getenv("SENDER_DEFAULT", "info@teloxlife.com")
 
 
-def _send_via_sendgrid(from_email: str, to_email: str, subject: str, html_body: str) -> bool:
+def _send_via_sendgrid(from_email: str, to_email: str, subject: str, html_body: str, content_type: str = "html") -> bool:
     """Send email via SendGrid API."""
     if not SENDGRID_API_KEY:
         print("Error: SENDGRID_API_KEY not configured")
@@ -40,7 +40,7 @@ def _send_via_sendgrid(from_email: str, to_email: str, subject: str, html_body: 
             },
             "content": [
                 {
-                    "type": "text/html",
+                    "type": "text/html" if content_type == "html" else "text/plain",
                     "value": html_body
                 }
             ],
@@ -67,7 +67,7 @@ def _send_via_sendgrid(from_email: str, to_email: str, subject: str, html_body: 
         return False
 
 
-def _send_via_sendgrid_fallback(to_email: str, subject: str, html_body: str) -> bool:
+def _send_via_sendgrid_fallback(to_email: str, subject: str, html_body: str, content_type: str = "html") -> bool:
     """Fallback: try the old Mail Manager API if SendGrid fails."""
     mail_api_url = os.getenv("MAIL_API_URL", "")
     if not mail_api_url:
@@ -78,7 +78,8 @@ def _send_via_sendgrid_fallback(to_email: str, subject: str, html_body: str) -> 
             "sender": DEFAULT_FROM_EMAIL,
             "recipient": to_email,
             "subject": subject,
-            "body": html_body
+            "body": html_body,
+            "content_type": content_type
         }
         resp = requests.post(mail_api_url, json=payload, timeout=10)
         return resp.status_code == 200
@@ -86,12 +87,12 @@ def _send_via_sendgrid_fallback(to_email: str, subject: str, html_body: str) -> 
         return False
 
 
-def send_email(to_email: str, subject: str, body: str, sender: str = None) -> bool:
+def send_email(to_email: str, subject: str, body: str, sender: str = None, content_type: str = "html") -> bool:
     """Send generic email using default sender."""
     from_email = sender or DEFAULT_FROM_EMAIL
-    if _send_via_sendgrid(from_email, to_email, subject, body):
+    if _send_via_sendgrid(from_email, to_email, subject, body, content_type):
         return True
-    return _send_via_sendgrid_fallback(to_email, subject, body)
+    return _send_via_sendgrid_fallback(to_email, subject, body, content_type)
 
 
 def send_email_verification(to_email: str, code: str) -> bool:

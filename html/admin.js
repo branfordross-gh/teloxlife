@@ -10,15 +10,15 @@ window.renderAdmin = async (c) => {
     c.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; flex-wrap:wrap; gap:10px;">
             <div class="view-title" style="margin-bottom:0;">${_a(['관리자 대시보드', 'Admin Dashboard'])}</div>
-            <div style="display:flex; align-items:center; gap:8px; font-size:0.7rem;">
-                <span id="corporate-balance-updated" style="color:var(--text-secondary);"></span>
-                <button class="btn-outline" style="padding:4px 8px; font-size:0.65rem; border-radius:4px; cursor:pointer;" onclick="if(window.refreshCorporateBalances) { this.disabled = true; const t = this; t.innerHTML = '${isKo ? '⏳ 갱신 중...' : '⏳ Refreshing...'}'; window.refreshCorporateBalances().finally(() => { t.disabled = false; t.innerHTML = '🔄 ' + ('${isKo}' === 'true' ? '갱신' : 'Refresh'); }); }">
-                    🔄 ${isKo ? '갱신' : 'Refresh'}
-                </button>
-            </div>
         </div>
 
         <div id="admin-action-required"></div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:20px;">
+            <button onclick="showAdminList('coin_airdrop')" class="btn-primary" style="padding:12px 20px; background:linear-gradient(90deg,var(--accent-gold),#ffaa00); color:#000; font-weight:800; font-size:0.85rem; border:none; border-radius:8px; cursor:pointer; box-shadow:0 4px 15px rgba(255,165,0,0.3);">
+                🚀 ${isKo ? '코인 에어드랍 이벤트 실행' : 'Start Coin Airdrop Event'}
+            </button>
+        </div>
 
         <div class="balance-grid" style="margin-bottom:20px;">
             <div class="balance-card">
@@ -34,33 +34,70 @@ window.renderAdmin = async (c) => {
                 <div class="balance-value" style="color:var(--accent-gold)" id="adm-total-sales">...</div>
                 <div style="font-size:0.55rem; color:var(--text-secondary); margin-top:2px;">📈 ${_a(['클릭하여 추이 보기', 'Click to view trends'])}</div>
             </div>
-            <div class="balance-card">
-                <div class="balance-label">${_a(['🪙 총 코인 배당액', '🪙 Coins Distributed'])}</div>
-                <div class="balance-value" style="color:var(--accent-gold)" id="adm-coins-dist">...</div>
-            </div>
             <div class="balance-card" style="border:1px solid rgba(76,175,80,0.3); background:linear-gradient(135deg, rgba(76,175,80,0.08) 0%, rgba(0,0,0,0) 100%);">
                 <div class="balance-label">${_a(['📊 금일 총 배당액', '📊 Today Total Dividend'])}</div>
                 <div class="balance-value" style="color:var(--accent-green); font-size:1.3rem; font-weight:800;" id="adm-today-dividend">...</div>
                 <div style="font-size:0.6rem; color:var(--text-secondary); margin-top:4px; line-height:1.4;" id="adm-today-breakdown"></div>
             </div>
-            <div class="balance-card" onclick="showAdminList('usdt_transactions')" style="cursor:pointer; border:1px solid rgba(212,175,55,0.35); background:linear-gradient(135deg, rgba(212,175,55,0.08) 0%, rgba(0,0,0,0) 100%);">
-                <div class="balance-label">${_a(['🏢 회사 USDT 지갑 잔액', '🏢 Corporate USDT Balance'])}</div>
-                <div class="balance-value" style="color:var(--accent-gold); font-size:1.3rem; font-weight:800;" id="corporate-usdt-balance-val">... USDT</div>
-                <div style="font-size:0.55rem; color:var(--text-secondary); margin-top:2px;">📈 ${_a(['클릭하여 USDT 내역 보기', 'Click to view USDT history'])}</div>
-                <div style="font-size:0.6rem; color:var(--text-secondary); margin-top:6px; display:flex; align-items:center; gap:6px; word-break:break-all; justify-content:space-between; width:100%;">
-                    <div style="display:flex; align-items:center; gap:4px;">
-                        <span style="font-family:monospace; color:var(--accent-gold);">TRVZ9B...Fjzu</span>
-                        <button class="icon-btn" style="padding:2px 5px; font-size:0.55rem; cursor:pointer; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:4px;" onclick="event.stopPropagation(); copyText('TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu')">📋 ${_a(['복사', 'Copy'])}</button>
-                    </div>
-                    <button class="btn-primary" style="padding:4px 8px; font-size:0.6rem; border-radius:4px; line-height:1; cursor:pointer;" onclick="event.stopPropagation(); adminSweepAll()">🧹 ${_a(['수집 (Sweep)', 'Sweep'])}</button>
+            </div>
+
+        <div class="card" style="margin:0 0 20px 0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+                <div class="section-title" style="margin:0;">${_a(['💰 매출 및 재무 원장', '💰 Sales & Financial Ledger'])}</div>
+                <div style="font-size:1.2rem; font-weight:800; color:var(--accent-gold);" id="adm-ledger-sales">...</div>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap:12px;">
+                <button class="btn-primary" id="adm-orders-btn" style="display:flex; align-items:center; justify-content:center; gap:8px;" onclick="showAdminList('sales')">
+                    <span>${_a(['주문 관리', 'Manage Orders'])}</span>
+                </button>
+                <button class="btn-secondary" onclick="showAdminList('all_transactions')">${_a(['전체 거래 내역', 'All Transactions'])}</button>
+                <button class="btn-secondary" onclick="showAdminList('dividends')">${_a(['수당 원장', 'Incentives Ledger'])}</button>
+                <button class="btn-secondary" id="adm-payout-btn" style="border:1px solid rgba(0,163,255,0.3); background:rgba(0,163,255,0.05); font-weight:700; display:flex; align-items:center; justify-content:center; gap:8px;" onclick="showAdminList('payout_requests')">
+                    <span>💳 ${_a(['출금 관리', 'Payout Management'])}</span>
+                </button>
+                <button class="btn-secondary" onclick="showAdminList('coin_airdrop')">${_a(['코인 에어드랍 저널', 'Coin Airdrop Journal'])}</button>
+                <button class="btn-secondary" style="border:1px solid rgba(255,215,0,0.3); background:rgba(255,215,0,0.05); font-weight:700;" onclick="showAdminAccountingReports()">📊 ${_a(['회계 보고서', 'Accounting Reports'])}</button>
+                <button class="btn-secondary" style="border:1px solid rgba(212,175,55,0.35); background:rgba(212,175,55,0.06); font-weight:700; display:flex; align-items:center; justify-content:center; gap:8px;" onclick="showAdminList('suppliers')">
+                    <span>🚚 ${_a(['공급망 (공급사 25%)', 'Supply Chain (25%)'])}</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="card" style="margin:0 0 20px 0;">
+            <div class="section-title">${_a(['👥 회원 관리', '👥 Members'])}</div>
+            <div style="display:flex; flex-direction:column; gap:10px; margin-top:15px;">
+                <div style="display:flex; gap:10px;">
+                    <button class="btn-primary" id="adm-members-btn" style="flex:1; display:flex; align-items:center; justify-content:center; gap:8px;" onclick="showAdminList('users')">
+                        <span>${_a(['회원 목록 관리', 'Managing Members'])}</span>
+                    </button>
+                    <button class="btn-outline" style="flex:1" onclick="showAdminNetworkTree()">${_a(['네트워크 트리 뷰', 'Network Tree View'])}</button>
+                </div>
+                <button class="btn-secondary" style="width:100%; border:1px solid rgba(0,163,255,0.3); background:rgba(0,163,255,0.05); color:white; padding:10px;" onclick="showAdminList('top_tiers')">🏢 ${_a(['지사 및 센터 관리', 'Branches & Centers Management'])}</button>
+                <button class="btn-secondary" style="width:100%; border:1px solid rgba(255,193,7,0.3); background:rgba(255,193,7,0.05); color:white; padding:10px;" onclick="showAdminList('high_rankers')">👑 ${_a(['우수 직급자 관리', 'High Ranker Management'])}</button>
+                <button class="btn-secondary" id="adm-email-btn" style="width:100%; border:1px solid rgba(212,175,55,0.3); background:rgba(212,175,55,0.05); color:white; padding:10px; display:flex; align-items:center; justify-content:center; gap:8px;" onclick="showAdminList('email_requests')">
+                    📧 ${_a(['@teloxlife.com 이메일 관리', '@teloxlife.com Email Management'])}
+                </button>
+            </div>
+        </div>
+
+        <div class="balance-card" onclick="showAdminList('usdt_transactions')" style="cursor:pointer; border:1px solid rgba(212,175,55,0.35); background:linear-gradient(135deg, rgba(212,175,55,0.08) 0%, rgba(0,0,0,0) 100%); width:100%; position:relative; margin-bottom:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                <div class="balance-label">${_a(['🏢 회사 USDT 총 잔액', '🏢 Corporate USDT Total'])}</div>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+                    <span id="gas-status-mini" style="cursor:pointer; white-space:nowrap;" onclick="event.stopPropagation(); showGasWarningModal()"></span>
+                    <button class="btn-outline" style="padding:3px 8px; font-size:0.62rem; border-radius:4px; cursor:pointer; white-space:nowrap; border-color:rgba(212,175,55,0.3);" onclick="event.stopPropagation(); if(window.refreshCorporateBalances) { this.disabled = true; const t = this; t.innerHTML = '⏳ ...'; window.refreshCorporateBalances().finally(() => { t.disabled = false; t.innerHTML = '🔄 ' + ('${isKo}' === 'true' ? '갱신' : 'Refresh'); }); }">🔄 ${isKo ? '갱신' : 'Refresh'}</button>
+                    <button class="btn-primary" style="padding:3px 10px; font-size:0.62rem; background:linear-gradient(90deg,#ffaa00,#f59e0b); color:#000; font-weight:800; border:none; border-radius:4px; cursor:pointer; white-space:nowrap; box-shadow:0 2px 6px rgba(255,165,0,0.35);" onclick="event.stopPropagation(); adminSweepAll()">🧹 Sweep</button>
                 </div>
             </div>
-            <div class="balance-card" style="border:1px solid rgba(79,195,247,0.35); background:linear-gradient(135deg, rgba(79,195,247,0.08) 0%, rgba(0,0,0,0) 100%);">
-                <div class="balance-label">${_a(['🏢 회사 TRX 잔액', '🏢 Corporate TRX Balance'])}</div>
-                <div class="balance-value" style="color:#29b6f6; font-size:1.3rem; font-weight:800;" id="corporate-trx-balance-val">... TRX</div>
-                <div style="font-size:0.6rem; color:var(--text-secondary); margin-top:4px; display:flex; flex-direction:column; gap:2px;" id="corporate-trx-staked-val">
-                    <span>⚡ ${_a(['에너지 스테이킹', 'Staked for Energy'])}: ... TRX</span>
-                </div>
+            <div class="balance-value" style="color:var(--accent-gold); font-size:1.8rem; font-weight:800;" id="corporate-usdt-total-val">-- USDT</div>
+            <div style="display:flex; gap:16px; margin-top:8px; flex-wrap:wrap;">
+                <span style="font-size:1rem; font-weight:800; color:#c78b4a;">🟫 ${_a(['TRC-20', 'TRC-20'])}: $<span id="corp-trc-usdt-val">--</span></span>
+                <span style="font-size:1rem; font-weight:800; color:#F0B90B;">🟨 ${_a(['BEP-20', 'BEP-20'])}: $<span id="corp-bep-usdt-val">--</span></span>
+            </div>
+            <div style="display:flex; gap:10px; margin-top:6px; align-items:center; flex-wrap:wrap; font-size:0.75rem; font-weight:700;">
+                <span style="color:var(--text-secondary); cursor:pointer;" id="corp-trx-mini" onclick="event.stopPropagation(); showGasWarningModal()">⛽ TRX: --</span>
+                <span style="color:var(--text-secondary); cursor:pointer;" id="corp-bnb-mini" onclick="event.stopPropagation(); showGasWarningModal()">⛽ BNB: --</span>
+                <span style="font-size:0.6rem; color:var(--text-secondary); font-weight:400;" id="corporate-balance-updated"></span>
             </div>
         </div>
 
@@ -84,42 +121,9 @@ window.renderAdmin = async (c) => {
                 <div class="balance-label">${_a(['📈 누적 USDT 출금 수수료', '📈 Accumulated USDT Withdrawal Fees'])}</div>
                 <div class="balance-value" style="font-size:1.2rem; font-weight:800; color:var(--accent-green);" id="accumulated-withdrawal-fees-val">...</div>
             </div>
-        </div>
-
-        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:20px; margin-bottom:20px;">
-            <div class="card" style="margin:0;">
-                <div class="section-title">${_a(['👥 회원 관리', '👥 Members'])}</div>
-                <div style="display:flex; flex-direction:column; gap:10px; margin-top:15px;">
-                    <div style="display:flex; gap:10px;">
-                        <button class="btn-primary" id="adm-members-btn" style="flex:1; display:flex; align-items:center; justify-content:center; gap:8px;" onclick="showAdminList('users')">
-                            <span>${_a(['회원 목록 관리', 'Managing Members'])}</span>
-                        </button>
-                        <button class="btn-outline" style="flex:1" onclick="showAdminNetworkTree()">${_a(['네트워크 트리 뷰', 'Network Tree View'])}</button>
-                    </div>
-                    <button class="btn-secondary" style="width:100%; border:1px solid rgba(0,163,255,0.3); background:rgba(0,163,255,0.05); color:white; padding:10px;" onclick="showAdminList('top_tiers')">🏢 ${_a(['지사 및 센터 관리', 'Branches & Centers Management'])}</button>
-                    <button class="btn-secondary" style="width:100%; border:1px solid rgba(255,193,7,0.3); background:rgba(255,193,7,0.05); color:white; padding:10px;" onclick="showAdminList('high_rankers')">👑 ${_a(['우수 직급자 관리', 'High Ranker Management'])}</button>
-                    <button class="btn-secondary" id="adm-email-btn" style="width:100%; border:1px solid rgba(212,175,55,0.3); background:rgba(212,175,55,0.05); color:white; padding:10px; display:flex; align-items:center; justify-content:center; gap:8px;" onclick="showAdminList('email_requests')">
-                        📧 ${_a(['@teloxlife.com 이메일 관리', '@teloxlife.com Email Management'])}
-                    </button>
-                </div>
-            </div>
-            <div class="card" style="margin:0;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
-                    <div class="section-title" style="margin:0;">${_a(['💰 매출 및 재무 원장', '💰 Sales & Financial Ledger'])}</div>
-                    <div style="font-size:1.2rem; font-weight:800; color:var(--accent-gold);" id="adm-ledger-sales">...</div>
-                </div>
-                <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap:12px;">
-                    <button class="btn-primary" id="adm-orders-btn" style="display:flex; align-items:center; justify-content:center; gap:8px;" onclick="showAdminList('sales')">
-                        <span>${_a(['주문 관리', 'Manage Orders'])}</span>
-                    </button>
-                    <button class="btn-secondary" onclick="showAdminList('all_transactions')">${_a(['전체 거래 내역', 'All Transactions'])}</button>
-                    <button class="btn-secondary" onclick="showAdminList('dividends')">${_a(['수당 원장', 'Incentives Ledger'])}</button>
-                    <button class="btn-secondary" id="adm-payout-btn" style="border:1px solid rgba(0,163,255,0.3); background:rgba(0,163,255,0.05); font-weight:700; display:flex; align-items:center; justify-content:center; gap:8px;" onclick="showAdminList('payout_requests')">
-                        <span>💳 ${_a(['출금 관리', 'Payout Management'])}</span>
-                    </button>
-                    <button class="btn-secondary" onclick="showAdminList('coin_airdrop')">${_a(['코인 에어드랍 저널', 'Coin Airdrop Journal'])}</button>
-                    <button class="btn-secondary" style="border:1px solid rgba(255,215,0,0.3); background:rgba(255,215,0,0.05); font-weight:700;" onclick="showAdminAccountingReports()">📊 ${_a(['회계 보고서', 'Accounting Reports'])}</button>
-                </div>
+            <div class="balance-card" style="border:1px solid rgba(212,175,55,0.35); background:linear-gradient(135deg, rgba(212,175,55,0.06) 0%, rgba(0,0,0,0) 100%);">
+                <div class="balance-label">${_a(['🪙 총 코인 배당액', '🪙 Coins Distributed'])}</div>
+                <div class="balance-value" style="font-size:1.2rem; font-weight:800; color:var(--accent-gold);" id="adm-coins-dist">...</div>
             </div>
         </div>
 
@@ -187,14 +191,14 @@ window.renderAdmin = async (c) => {
                             <div style="margin-top:10px; font-weight:600; color:var(--accent-gold);">${isKo ? '■ 현재 USDT 출금 수수료 구조' : '■ Current USDT Withdrawal Fee Structure'}</div>
                             <div style="margin:8px 0; padding:10px; background:rgba(255,215,0,0.04); border-radius:8px; border:1px solid rgba(255,215,0,0.15);">
                                 <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; font-size:0.75rem;">
-                                    <div>${isKo ? '수수료 공식:' : 'Fee formula:'}</div>
-                                    <div style="font-weight:700; color:var(--accent-gold);">max($5, 3× ${isKo ? '실제 가스비' : 'actual gas'})</div>
-                                    <div>${isKo ? '최소 수수료:' : 'Minimum fee:'}</div>
-                                    <div style="font-weight:700;">$5.00 USDT</div>
+                                    <div>${isKo ? '출금 수수료:' : 'Withdrawal fee:'}</div>
+                                    <div style="font-weight:700; color:var(--accent-gold);">$5.00 ${isKo ? '첫 회' : 'first'} / $3.00 ${isKo ? '이후' : 'after'}</div>
+                                    <div>${isKo ? '가스 수수료:' : 'Gas fee:'}</div>
+                                    <div style="font-weight:700;">$7.00 TRC-20 / $1.50 BEP-20</div>
                                     <div>${isKo ? '최소 출금 금액:' : 'Min withdrawal:'}</div>
-                                    <div style="font-weight:700;">$10.00 USDT</div>
-                                    <div>${isKo ? '3배 청구 대상:' : '3× charge covers:'}</div>
-                                    <div style="font-weight:700;">${isKo ? '회사 가스비 + 운영비' : 'Corporate gas + operations'}</div>
+                                    <div style="font-weight:700;">$100.00 USDT</div>
+                                    <div>${isKo ? '송금 경로:' : 'Route:'}</div>
+                                    <div style="font-weight:700;">${isKo ? '법인 → 회원 지갑 → 외부' : 'corporate → member wallet → external'}</div>
                                 </div>
                             </div>
 
@@ -254,9 +258,9 @@ window.renderAdmin = async (c) => {
             if (!stats || !document.getElementById('adm-total-users')) return;
             _txt('adm-total-users', stats.total_users || 0);
             _txt('adm-total-orders', stats.total_orders || 0);
-            _txt('adm-total-sales', '$' + fmt(stats.total_sales || 0));
-            _txt('adm-coins-dist', fmt(stats.total_coins_distributed || 0, 2));
-            _txt('adm-ledger-sales', '$' + fmt(stats.total_sales || 0));
+            _txt('adm-total-sales', '$' + fmt(stats.total_sales || 0, 0));
+            _txt('adm-coins-dist', fmt(stats.total_coins_distributed || 0, 0));
+            _txt('adm-ledger-sales', '$' + fmt(stats.total_sales || 0, 0));
             _txt('adm-today-dividend', '$' + fmt(stats.today_total_dividend || 0));
             _txt('adm-today-breakdown',
                 `💎 ${_a(['데일리 수당','Bonus'])}: $${fmt(stats.today_daily_dividend||0)} · ` +
@@ -279,21 +283,13 @@ window.renderAdmin = async (c) => {
 
             // Action Required section
             const ar = document.getElementById('admin-action-required');
-            if (!ar) return;
-            if (pendingPayouts + pendingUsdt + pendingWallets + pendingOrders + pendingEmailReqs === 0) { ar.innerHTML = ''; return; }
-            let items = '';
-            if (pendingWallets > 0) items += `<li style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.03);padding-bottom:6px;"><span style="color:var(--text-primary)">👤 ${_a([`지갑 발급 대기 요청: ${pendingWallets}건`,`Pending Wallet Requests: ${pendingWallets}`])}</span><button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;background:var(--accent-red);border:none;color:white;border-radius:4px;" onclick="showAdminList('users').then(()=>{setTimeout(()=>filterWalletRequestsOnly(),100)})">${_a(['지갑 승인하러 가기','Go Approve'])}</button></li>`;
-            if (pendingOrders > 0) items += `<li style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.03);padding-bottom:6px;"><span style="color:var(--text-primary)">📦 ${_a([`대기 중인 주문 승인 요청: ${pendingOrders}건`,`Pending Orders to Confirm: ${pendingOrders}`])}</span><button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;background:var(--accent-green);border:none;color:white;border-radius:4px;" onclick="showAdminList('sales').then(()=>{setTimeout(()=>filterOrders('PENDING'),100)})">${_a(['주문 처리하러 가기','Go Process'])}</button></li>`;
-            if (pendingPayouts > 0) items += `<li style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.03);padding-bottom:6px;"><span style="color:var(--text-primary)">💳 ${_a([`출금 승인 대기 요청: ${pendingPayouts}건`,`Pending Payout Requests: ${pendingPayouts}`])}</span><button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;background:var(--accent-blue);border:none;color:white;border-radius:4px;" onclick="showAdminList('payout_requests').then(()=>{setTimeout(()=>switchPayoutTab('requests'),100)})">${_a(['출금 승인하러 가기','Go Process'])}</button></li>`;
-            if (pendingUsdt > 0) items += `<li style="display:flex;justify-content:space-between;align-items:center;padding-bottom:2px;"><span style="color:var(--text-primary)">🪙 ${_a([`USDT 온체인 출금 대기 요청: ${pendingUsdt}건`,`Pending USDT On-chain Withdrawals: ${pendingUsdt}`])}</span><button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;background:var(--accent-gold);border:none;color:black;border-radius:4px;font-weight:700;" onclick="showAdminList('payout_requests').then(()=>{setTimeout(()=>switchPayoutTab('usdt'),100)})">${_a(['온체인 출금 처리하러 가기','Go Process'])}</button></li>`;
-            if (pendingEmailReqs > 0) items += `<li style="display:flex;justify-content:space-between;align-items:center;padding-bottom:2px;"><span style="color:var(--text-primary)">📧 ${_a([`이메일 발급 대기 요청: ${pendingEmailReqs}건`,`Pending Email Requests: ${pendingEmailReqs}`])}</span><button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;background:var(--accent-gold);border:none;color:black;border-radius:4px;font-weight:700;" onclick="showAdminList('email_requests')">${_a(['이메일 승인하러 가기','Go Approve'])}</button></li>`;
-            ar.innerHTML = `<div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.25);border-radius:12px;padding:15px;margin-bottom:20px;box-shadow:0 4px 15px rgba(239,68,68,0.05);"><div style="color:var(--accent-red);font-size:0.95rem;font-weight:700;display:flex;align-items:center;gap:8px;margin-bottom:12px;"><span>⚠️</span><span>${_a(['조치가 필요한 항목','Action Required'])}</span></div><ul style="list-style-type:none;padding-left:0;margin:0;display:flex;flex-direction:column;gap:8px;font-size:0.85rem;">${items}</ul></div>`;
+            if (ar) ar.innerHTML = '';
         }
 
         const counts = { pendingPayouts: 0, pendingUsdt: 0, pendingWallets: 0, pendingOrders: 0, pendingEmailReqs: 0 };
         api.getAdminPayoutRequests().then(d => { const a = Array.isArray(d) ? d : []; counts.pendingPayouts = a.filter(r => r.status === 'PENDING').length; _updateBadges(counts); }).catch(() => {});
         api.adminGetUsdtWithdrawals().then(d => { const a = Array.isArray(d) ? d : []; counts.pendingUsdt = a.filter(w => w.status === 'pending').length; _updateBadges(counts); }).catch(() => {});
-        api.getAdminUsers().then(d => { const a = Array.isArray(d) ? d : []; counts.pendingWallets = a.filter(u => u.usdt_wallet_status === 'REQUESTED').length; _updateBadges(counts); }).catch(() => {});
+        api.getAdminUsers(1, 5000).then(d => { const res = d; const a = Array.isArray(res) ? res : (res.data || []); counts.pendingWallets = a.filter(u => u.usdt_wallet_status === 'REQUESTED' || u.usdt_bep20_wallet_status === 'REQUESTED').length; _updateBadges(counts); }).catch(() => {});
         api.getAdminOrders().then(d => { const a = Array.isArray(d) ? d : []; counts.pendingOrders = a.filter(o => o.status === 'PENDING').length; _updateBadges(counts); }).catch(() => {});
         api.adminListEmailRequests('PENDING').then(d => { counts.pendingEmailReqs = Array.isArray(d) ? d.length : 0; _updateBadges(counts); }).catch(() => {});
 
@@ -303,30 +299,270 @@ window.renderAdmin = async (c) => {
         // 4) Corporate balances (already async with 30s polling)
         async function refreshCorporateBalances() {
             const isKoNow = state.currentLang === 'ko';
+            const fmtBal = (v, d = 2) => {
+                const n = Number(v);
+                return (isFinite(n) && n > 0) ? fmt(n, d) : '--';
+            };
             try {
                 const resp = await fetch('/api/admin/corporate-wallet-status', { method: 'GET', headers: { 'Authorization': 'Bearer ' + state.token } });
                 if (resp.ok) {
                     const data = await resp.json();
-                    _txt('corporate-usdt-balance-val', fmt(data.usdt_balance, 2) + ' USDT');
-                    _txt('corporate-trx-balance-val', fmt(data.trx_balance, 2) + ' TRX');
-                    const elStaked = document.getElementById('corporate-trx-staked-val');
-                    if (elStaked) elStaked.innerHTML = `<span>⚡ ${_a(['에너지 스테이킹','Staked for Energy'])}: <strong>${fmt(data.staked_energy_trx,2)} TRX</strong> (${_a(['사용 가능','Available'])}: ${data.available_energy.toLocaleString()} / ${_a(['총','Total'])}: ${data.energy_limit.toLocaleString()})</span>`;
+                    const trc = data.usdt_balance || 0;
+                    const bep = data.bep20_usdt_balance || 0;
+                    _txt('corporate-usdt-total-val', fmtBal(trc + bep) + ' USDT');
+                    _txt('corp-trc-usdt-val', fmtBal(trc));
+                    _txt('corp-bep-usdt-val', fmtBal(bep));
+                    const trxEl = document.getElementById('corp-trx-mini');
+                    const bnbEl = document.getElementById('corp-bnb-mini');
+                    const trx = data.trx_balance || 0;
+                    const bnb = data.bep20_bnb_balance || 0;
+                    const gasMini = document.getElementById('gas-status-mini');
+                    const trxLow = trx < 100, bnbLow = bnb < 0.2;
+                    const urgent = trx < 50 || bnb < 0.05;
+                    const gasStates = [];
+                    if (trxEl) {
+                        const trxWarn = trx < 100;
+                        trxEl.innerHTML = '⛽ TRX: <span style="color:' + (trxWarn ? 'var(--accent-red)' : '#46c96c') + ';font-weight:' + (trxWarn ? '800' : '700') + '">' + fmt(trx, 0) + '</span>'
+                            + (trxWarn
+                                ? ' <span style="color:var(--accent-red); font-size:0.65rem;">⚠️ ' + (isKoNow ? '가스 부족 — 탭하여 방법 보기' : 'FUEL LOW — tap for details') + '</span>'
+                                : ' <span style="color:#46c96c; font-size:0.65rem;">✓</span>')
+                            + (data.available_energy ? ' | ⚡ ' + (data.available_energy >= 1000 ? (data.available_energy/1000).toFixed(1)+'k' : data.available_energy.toLocaleString()) : '');
+                    }
+                    if (bnbEl) {
+                        const bnbWarn = bnb < 0.2;
+                        bnbEl.innerHTML = '⛽ BNB: <span style="color:' + (bnbWarn ? 'var(--accent-red)' : '#46c96c') + ';font-weight:' + (bnbWarn ? '800' : '700') + '">' + fmt(bnb, 3) + '</span>'
+                            + (bnbWarn
+                                ? ' <span style="color:var(--accent-red); font-size:0.65rem;">⚠️ ' + (isKoNow ? '가스 부족 — 탭하여 방법 보기' : 'FUEL LOW — tap for details') + '</span>'
+                                : ' <span style="color:#46c96c; font-size:0.65rem;">✓</span>');
+                    }
+                    if (gasMini) {
+                        const warns = [];
+                        if (trxLow) warns.push('TRX');
+                        if (bnbLow) warns.push('BNB');
+                        if (warns.length) {
+                            gasMini.innerHTML = '<span style="color:var(--accent-red); background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.35); padding:3px 9px; border-radius:12px; font-weight:800; font-size:0.7rem;">⛽ ' + warns.join(' / ') + ' ' + (isKoNow ? '가스 부족' : 'FUEL LOW') + ' ⚠️</span>';
+                        } else {
+                            gasMini.innerHTML = '<span style="color:#46c96c; background:rgba(70,201,108,0.08); border:1px solid rgba(70,201,108,0.25); padding:3px 9px; border-radius:12px; font-weight:700; font-size:0.7rem;">⛽ ' + (isKoNow ? '가스 정상' : 'Gas OK') + ' ✓</span>';
+                        }
+                    }
+                    const elUp = document.getElementById('corporate-balance-updated');
+                    if (elUp && data.cache_last_updated) { try { const d = new Date(data.cache_last_updated); elUp.textContent = isKoNow ? '🔄 ' + d.toLocaleTimeString() + ' 갱신' : '🔄 Updated ' + d.toLocaleTimeString(); elUp.style.color = 'var(--accent-green)'; } catch(e) {} }
                     _txt('total-member-cash-val', '$' + fmt(data.total_member_cash, 2));
                     _txt('total-member-crypto-val', '$' + fmt(data.total_member_crypto, 2));
                     _txt('accumulated-payout-fees-val', '$' + fmt(data.total_payout_fees, 2));
                     _txt('accumulated-withdrawal-fees-val', '$' + fmt(data.total_withdrawal_fees, 2));
-                    const elUp = document.getElementById('corporate-balance-updated');
-                    if (elUp && data.cache_last_updated) { try { const d = new Date(data.cache_last_updated); elUp.textContent = isKoNow ? `🔄 ${d.toLocaleTimeString()} 갱신` : `🔄 Updated ${d.toLocaleTimeString()}`; elUp.style.color = 'var(--accent-green)'; } catch(e) {} }
+                    window._gasData = { trx, bnb, trc, bep, available_energy: data.available_energy, bnb_price: data.bnb_price, trx_price: data.trx_price };
                 }
             } catch (e) { console.error('Failed to fetch corporate status:', e); }
         }
         refreshCorporateBalances();
         if (window._adminBalanceInterval) clearInterval(window._adminBalanceInterval);
         window._adminBalanceInterval = setInterval(() => {
-            if (document.getElementById('corporate-usdt-balance-val')) refreshCorporateBalances();
+            if (document.getElementById('corporate-usdt-total-val')) refreshCorporateBalances();
             else { clearInterval(window._adminBalanceInterval); window._adminBalanceInterval = null; }
         }, 30000);
         window.refreshCorporateBalances = refreshCorporateBalances;
+};
+
+window.showGasWarningModal = async function () {
+    const isKo = state.currentLang === 'ko';
+    const _a = (s) => isKo ? s[0] : s[1];
+    const g = window._gasData || {};
+    const trx = g.trx || 0, bnb = g.bnb || 0;
+    const energy = g.available_energy || 0;
+    const trcUsdt = g.trc || 0, bepUsdt = g.bep || 0;
+    const trxPrice = g.trx_price || 0.14, bnbPrice = g.bnb_price || 610;
+    const trxUsd = trx * trxPrice, bnbUsdVal = bnb * bnbPrice;
+
+    // Real per-operation costs (current market prices)
+    const TRX_PER_TRC20_TX = 27;                       // TRX burned for a TRC-20 transfer without Energy
+    const trxPerTxUsd = TRX_PER_TRC20_TX * trxPrice;   // ~$3.78 at $0.14
+    const trxOps = TRX_PER_TRC20_TX > 0 ? Math.floor(trx / TRX_PER_TRC20_TX) : 0;
+
+    const BNB_PER_BEP20_TX = 0.0003;                   // ~$0.18 gas per BEP-20 USDT transfer
+    const bnbPerIssuance = 45 / bnbPrice;              // BNB needed per member BEP-20 issuance
+    const bnbIssuances = bnbPerIssuance > 0 ? Math.floor(bnb / bnbPerIssuance) : 0;
+    const bnbTx = BNB_PER_BEP20_TX > 0 ? Math.floor(bnb / BNB_PER_BEP20_TX) : 0;
+
+    const trxHealthy = trx >= 100, bnbHealthy = bnb >= 0.2;
+    const trxStatus = trxHealthy ? _a(['정상', 'Healthy']) : _a(['충전 필요', 'Fuel Low']);
+    const bnbStatus = bnbHealthy ? _a(['정상', 'Healthy']) : _a(['충전 필요', 'Fuel Low']);
+    const trxOpsNote = isKo
+        ? `(현재 TRX ${fmt(trx, 0)} ÷ ${TRX_PER_TRC20_TX})`
+        : `(current TRX ${fmt(trx, 0)} ÷ ${TRX_PER_TRC20_TX})`;
+    const bnbTxNote = isKo
+        ? `(현재 BNB ${fmt(bnb, 3)})`
+        : `(current BNB ${fmt(bnb, 3)})`;
+
+    const m = document.getElementById('modal-container');
+    m.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target === this) closeModal()">
+            <div class="modal-content" style="max-width:600px; text-align:left; max-height:90vh; overflow-y:auto;">
+                <h2 style="color:var(--accent-gold); text-align:center; font-size:1.25rem;">⛽ ${_a(['회사 가스비 현황 및 충전 안내', 'Corporate Gas Status & Refuel Guide'])}</h2>
+                <div style="font-size:0.7rem; color:var(--text-secondary); text-align:center; margin-top:-4px; margin-bottom:12px;">${_a(['실시간 블록체인 잔액 기준', 'Based on live blockchain balances'])}</div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+                    <div style="background:rgba(215,150,70,0.06); border:1px solid ${trxHealthy ? 'rgba(215,150,70,0.25)' : 'var(--accent-red)'}; border-radius:10px; padding:12px;">
+                        <div style="font-size:0.7rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px;">🟫 TRON (TRC-20 USDT)</div>
+                        <div style="font-size:1.4rem; font-weight:800; color:${trxHealthy ? '#c78b4a' : 'var(--accent-red)'};">${fmt(trx, 0)} TRX</div>
+                        <div style="font-size:0.72rem; color:var(--text-secondary);">≈ $${fmt(trxUsd, 0)} @ $${trxPrice.toFixed(2)} ${_a(['/TRX', '/TRX'])}</div>
+                        <div style="font-size:0.72rem; color:var(--text-secondary);">⚡ Energy: ${fmt(energy, 0)}</div>
+                        <div style="font-size:0.72rem; font-weight:800; color:${trxHealthy ? '#46c96c' : 'var(--accent-red)'}; margin-top:4px;">${trxHealthy ? '✓' : '⚠️'} ${trxStatus}</div>
+                    </div>
+                    <div style="background:rgba(240,185,11,0.06); border:1px solid ${bnbHealthy ? 'rgba(240,185,11,0.25)' : 'var(--accent-red)'}; border-radius:10px; padding:12px;">
+                        <div style="font-size:0.7rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px;">🟨 BNB Smart Chain (BEP-20)</div>
+                        <div style="font-size:1.4rem; font-weight:800; color:${bnbHealthy ? '#F0B90B' : 'var(--accent-red)'};">${fmt(bnb, 3)} BNB</div>
+                        <div style="font-size:0.72rem; color:var(--text-secondary);">≈ $${fmt(bnbUsdVal, 0)} @ $${fmt(bnbPrice, 0)} ${_a(['/BNB', '/BNB'])}</div>
+                        <div style="font-size:0.72rem; color:var(--text-secondary);">🟨 USDT: $${fmt(bepUsdt, 0)}</div>
+                        <div style="font-size:0.72rem; font-weight:800; color:${bnbHealthy ? '#46c96c' : 'var(--accent-red)'}; margin-top:4px;">${bnbHealthy ? '✓' : '⚠️'} ${bnbStatus}</div>
+                    </div>
+                </div>
+
+                <div style="background:rgba(255,255,255,0.05); border:1px solid var(--border-light); border-radius:10px; padding:12px; margin-bottom:12px;">
+                    <div style="font-size:0.85rem; font-weight:800; color:var(--text-primary); margin-bottom:2px;">💰 ${_a(['보유 자산 합계', 'Current Holdings'])}</div>
+                    <div style="font-size:0.78rem; color:var(--text-secondary); line-height:1.7;">
+                        · ${_a(['회사 USDT (TRC-20):', 'Corporate USDT (TRC-20):'])} <b style="color:#c78b4a;">$${fmt(trcUsdt, 2)}</b><br>
+                        · ${_a(['회사 USDT (BEP-20):', 'Corporate USDT (BEP-20):'])} <b style="color:#F0B90B;">$${fmt(bepUsdt, 2)}</b><br>
+                        · ${_a(['USDT 합계:', 'USDT Total:'])} <b>$${fmt(trcUsdt + bepUsdt, 2)}</b> &nbsp;·&nbsp; ⛽ ${_a(['TRX', 'TRX'])}: <b>${fmt(trx, 0)} ≈ $${fmt(trxUsd, 0)}</b> &nbsp;·&nbsp; ⛽ ${_a(['BNB', 'BNB'])}: <b>${fmt(bnb, 3)} ≈ $${fmt(bnbUsdVal, 0)}</b>
+                    </div>
+                </div>
+
+                <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border-light); border-radius:10px; padding:12px; margin-bottom:12px; font-size:0.8rem; line-height:1.7; color:var(--text-secondary);">
+                    <div style="font-weight:800; color:var(--text-primary); margin-bottom:4px;">ℹ️ ${_a(['가스비 실제 상황 (현재 시세 기준)', 'Real Gas Situation (at current prices)'])}</div>
+                    <div style="font-size:0.78rem;">
+                        · 🟫 <b>TRC-20</b>: ${_a([
+                            '회사가 회원 USDT 입·출금 1건 실행 시, Energy 부족분은 TRX로 소진됩니다. 현재 시세($${trxPrice.toFixed(2)}/TRX) 기준 <b>1건 ≈ ${TRX_PER_TRC20_TX} TRX ≈ $${trxPerTxUsd.toFixed(2)}</b>.',
+                            'Each TRC-20 USDT transfer by the company burns TRX for the Energy shortfall. At $${trxPrice.toFixed(2)}/TRX: <b>~${TRX_PER_TRC20_TX} TRX ≈ $${trxPerTxUsd.toFixed(2)} per transfer</b>.'
+                        ])}<br>
+                        · 🟨 <b>BEP-20</b>: ${_a([
+                            '전송 1건 가스비 <b>약 $0.18</b> (BNB ${BNB_PER_BEP20_TX}), 회원 BEP-20 지갑 발급 1건당 <b>$45 상당 BNB ≈ ${bnbPerIssuance.toFixed(4)} BNB</b>를 회원 지갑에 지급.',
+                            'Each transfer uses <b>~$${(BNB_PER_BEP20_TX * bnbPrice).toFixed(2)}</b> gas (${BNB_PER_BEP20_TX} BNB), and each member BEP-20 wallet issuance funds <b>$45 of BNB ≈ ${bnbPerIssuance.toFixed(4)} BNB</b> into the member\'s wallet.'
+                        ])}
+                    </div>
+                </div>
+
+                <div style="background:rgba(52,211,153,0.06); border:1px solid rgba(52,211,153,0.25); border-radius:10px; padding:12px; margin-bottom:12px;">
+                    <div style="font-weight:800; color:var(--accent-green); margin-bottom:4px; font-size:0.85rem;">⛽ ${_a(['현재 가스비로 가능한 거래량', 'What Current Gas Supports'])}</div>
+                    <div style="font-size:0.8rem; color:var(--text-secondary); line-height:1.8;">
+                        · 🟫 ${_a(['TRC-20 전송', 'TRC-20 transfers'])}: <b style="color:var(--text-primary);">~${trxOps.toLocaleString()} 건</b> ${trxOpsNote}<br>
+                        · 🟨 ${_a(['BEP-20 전송', 'BEP-20 transfers'])}: <b style="color:var(--text-primary);">~${bnbTx.toLocaleString()} 건</b> ${bnbTxNote}<br>
+                        · 🆕 ${_a(['회원 BEP-20 지갑 발급', 'Member BEP-20 wallet issuances'])}: <b style="color:${bnbIssuances > 0 ? 'var(--text-primary)' : 'var(--accent-red)'};">${bnbIssuances} 건</b> ${_a(['($45 BNB/건)', '($45 BNB each)'])}
+                    </div>
+                </div>
+
+                <div style="margin-bottom:12px;">
+                    <div style="font-weight:700; color:var(--accent-gold); margin-bottom:6px; font-size:0.85rem;">🧰 ${_a(['충전 방법 (권장)', 'How to Refuel (Recommended)'])}</div>
+                    <table style="width:100%; border-collapse:collapse; font-size:0.75rem;">
+                        <tr style="border-bottom:1px solid var(--border-light); color:var(--text-secondary);">
+                            <th style="padding:6px; text-align:left;">${_a(['네트워크', 'Network'])}</th>
+                            <th style="padding:6px; text-align:left;">${_a(['회사 지갑 주소', 'Corporate Address'])}</th>
+                            <th style="padding:6px; text-align:left;">${_a(['권장 보유량', 'Recommended'])}</th>
+                        </tr>
+                        <tr style="border-bottom:1px solid var(--border-light);">
+                            <td style="padding:7px; color:#c78b4a; font-weight:700; white-space:nowrap;">TRON</td>
+                            <td style="padding:7px;"><code style="font-family:monospace; font-size:0.68rem; word-break:break-all;">TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu</code> <button class="icon-btn" style="padding:1px 5px; font-size:0.6rem; cursor:pointer;" onclick="copyText(\'TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu\')">📋</button></td>
+                            <td style="padding:7px; font-weight:700;">${_a(['스테이킹 15,000 + 잔액 5,000', 'Stake 15K + hold 5K'])}</td>
+                        </tr>
+                        <tr>
+                            <td style="padding:7px; color:#F0B90B; font-weight:700; white-space:nowrap;">BSC</td>
+                            <td style="padding:7px;"><code style="font-family:monospace; font-size:0.68rem; word-break:break-all;">0x1D30e1F7B3E5EC6F061A1B463e0dEe4b12A10174</code> <button class="icon-btn" style="padding:1px 5px; font-size:0.6rem; cursor:pointer;" onclick="copyText(\'0x1D30e1F7B3E5EC6F061A1B463e0dEe4b12A10174\')">📋</button></td>
+                            <td style="padding:7px; font-weight:700;">${_a(['최소 1 BNB, 발급 전 6 BNB', 'Min 1 BNB, 6 BNB before issuances'])}</td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div style="background:rgba(240,185,11,0.05); border:1px solid rgba(240,185,11,0.3); border-radius:10px; padding:12px; margin-bottom:12px;">
+                    <div style="font-weight:800; color:var(--accent-gold); margin-bottom:4px; font-size:0.85rem;">🛢️ ${_a(['BNB 가스 충전 (형제 지갑 이동)', 'Refuel BNB (Transfer from Sibling Wallet)'])}</div>
+                    <div style="font-size:0.72rem; color:var(--text-secondary); margin-bottom:8px; line-height:1.6;">
+                        ${_a([
+                            '회사 BEP-20 지갑의 BNB를 보충합니다. 형제(회원) 커스터디 지갑에서 보유 BNB를 회사 지갑으로 이동시켜 BSC 가스비를 확보합니다. (기본 소스: json4rest, DERIVATION INDEX 108)',
+                            'Top up the corporate BSC wallet by moving native BNB from a sibling custodial wallet. (Default source: json4rest, derivation index 108).'
+                        ])}<br>
+                        🟨 ${_a(['BEP-20 USDT 보유:', 'BEP-20 USDT held:'])} <b style="color:#F0B90B;">$${fmt(bepUsdt, 2)}</b> &nbsp;·&nbsp; ⛽ ${_a(['현재 BNB:', 'Current BNB:'])} <b style="color:${bnbHealthy ? '#46c96c' : 'var(--accent-red)'};">${fmt(bnb, 4)}</b> ≈ $${fmt(bnbUsdVal, 0)}
+                    </div>
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
+                        <input id="refuel-usdt-input" type="number" min="0.01" step="0.01" value="0.05" style="flex:1; min-width:130px; padding:8px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:var(--text-primary); font-size:0.8rem;" placeholder="${_a(['BNB 목표 잔액', 'Target BNB balance'])}" oninput="refuelBnbQuote()">
+                        <button class="btn-outline" style="padding:7px 10px; font-size:0.72rem;" onclick="setRefuelAmount(0.05)">0.05 BNB</button>
+                        <button class="btn-outline" style="padding:7px 10px; font-size:0.72rem;" onclick="setRefuelAmount(0.10)">0.10 BNB</button>
+                        <button class="btn-outline" style="padding:7px 10px; font-size:0.72rem;" onclick="setRefuelAmount(0.20)">0.20 BNB</button>
+                    </div>
+                    <div id="refuel-quote" style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:8px;">${_a(['목표 BNB 잔액을 입력하면 현재 회사 BNB와 부족분을 표시합니다.', 'Enter the target BNB balance to preview the corporate shortfall.'])}</div>
+                    <button class="btn-primary" style="width:100%; padding:10px; background:linear-gradient(135deg,#F0B90B,#c78b4a); color:black; font-weight:800;" onclick="doRefuelBnb()">🛢️ ${_a(['BNB 충전하기 (이동 실행)', 'Refuel BNB (Transfer)'])}</button>
+                    <div id="refuel-result" style="margin-top:8px;"></div>
+                </div>
+
+<div style="background:rgba(255,183,77,0.07); border:1px solid rgba(255,183,77,0.3); border-radius:8px; padding:12px; font-size:0.8rem; color:var(--text-secondary); line-height:1.7; margin-bottom:15px;">
+                    <div style="font-weight:800; color:var(--accent-gold); margin-bottom:4px;">💡 ${_a(['요약 (현재 보유 기준)', 'Summary (current holdings)'])}</div>
+                    <div>
+                        · 🟫 <b style="color:${trxHealthy ? '#46c96c' : 'var(--accent-red)'};">${fmt(trx, 0)} TRX</b> ${_a(['≈', '≈'])} <b>$${fmt(trxUsd, 0)}</b> → ${_a(['TRC-20 전송', 'TRC-20 transfers'])} <b>~${trxOps.toLocaleString()} 건</b> ${trxHealthy ? '' : `<span style="color:var(--accent-red); font-weight:800;">&nbsp;⚠️ ${_a(['충전 권장', 'REFUEL'])}</span>`}<br>
+                        · 🟨 <b style="color:${bnbHealthy ? '#46c96c' : 'var(--accent-red)'};">${fmt(bnb, 3)} BNB</b> ${_a(['≈', '≈'])} <b>$${fmt(bnbUsdVal, 0)}</b> → ${_a(['BEP-20 전송', 'BEP-20 transfers'])} <b>~${bnbTx.toLocaleString()} 건</b>, ${_a(['신규 발급', 'issuances'])} <b>${bnbIssuances} 건</b>${bnbHealthy ? '' : `<span style="color:var(--accent-red); font-weight:800;">&nbsp;⚠️ ${_a(['충전 권장', 'REFUEL'])}</span>`}<br>
+                        · ${_a([
+                            'TRX를 스테이킹하면 무료 Energy로 TRC-20 가스비를 90% 이상 줄일 수 있습니다. 이 카드의 ⛽ 배지를 클릭해 언제든 이 안내를 보세요.',
+                            'Staking TRX awards free Energy that cuts TRC-20 gas by 90%+. Click the ⛽ badge on the card to reopen this guide anytime.'
+                        ])}
+                    </div>
+                </div>
+
+                <button class="btn-primary" style="width:100%; padding:11px;" onclick="closeModal()">${_a(['확인', 'Got it'])}</button>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+        </div>`;
+    m.classList.remove('hidden');
+};
+
+window.setRefuelAmount = function (v) {
+    const el = document.getElementById('refuel-usdt-input');
+    if (el) { el.value = v; window.refuelBnbQuote(); }
+};
+
+window.refuelBnbQuote = async function () {
+    const el = document.getElementById('refuel-usdt-input');
+    const out = document.getElementById('refuel-quote');
+    if (!el || !out) return;
+    const amt = parseFloat(el.value);
+    if (!amt || amt <= 0) { out.innerHTML = ''; return; }
+    try {
+        const res = await apiCall('/api/admin/usdt/refuel-bnb', 'POST', { target_bnb: amt, dry_run: true });
+        const isKo = state.currentLang === 'ko';
+        if (res && res.corporate_bnb !== undefined) {
+            out.innerHTML = (isKo ? '회사 BNB 현재: ' : 'Corporate BNB now: ') + '<b style="color:#F0B90B;">' + Number(res.corporate_bnb).toFixed(4) + '</b>'
+                + ' &nbsp;·&nbsp; ' + (isKo ? '목표: ' : 'Target: ') + Number(res.target_bnb).toFixed(4)
+                + ' &nbsp;·&nbsp; <span style="color:' + (Number(res.shortage) > 0 ? 'var(--accent-red)' : '#46c96c') + ';">' + (isKo ? '부족분: ' : 'Shortfall: ') + Number(res.shortage).toFixed(4) + ' BNB</span>';
+        }
+    } catch (e) {
+        out.innerHTML = '<span style="color:var(--accent-red);">' + (state.currentLang === 'ko' ? '미리보기 실패' : 'Preview failed') + ': ' + (e.message || e) + '</span>';
+    }
+};
+
+window.doRefuelBnb = async function () {
+    const el = document.getElementById('refuel-usdt-input');
+    const res = document.getElementById('refuel-result');
+    if (!el || !res) return;
+    const amt = parseFloat(el.value);
+    if (!amt || amt <= 0) { showToast((state.currentLang === 'ko' ? '유효한 BNB 목표 잔액을 입력하세요' : 'Enter a valid target BNB balance'), 'error'); return; }
+    const isKo = state.currentLang === 'ko';
+    if (!confirm(isKo
+        ? ('회사 BEP-20 지갑의 BNB를 목표 ' + amt + ' BNB로 채우기 위해 형제 지갑(기본 108)에서 이동을 실행하시겠습니까? 실제 블록체인 거래가 즉시 실행됩니다.')
+        : ('Refuel the corporate BSC wallet to a target of ' + amt + ' BNB by moving from a sibling wallet (default 108)? This broadcasts a real on-chain transfer.'))) return;
+    res.innerHTML = '<span style="color:var(--text-secondary);">⏳ ' + (isKo ? '충전 실행 중... (최대 1~2분)' : 'Refueling... (up to 1–2 min)') + '</span>';
+    try {
+        const r = await apiCall('/api/admin/usdt/refuel-bnb', 'POST', { target_bnb: amt });
+        if (r && r.refueled === false) {
+            res.innerHTML = '<span style="color:var(--accent-gold); font-weight:800;">ℹ️ ' + (r.message || 'skipped') + '</span>';
+            return;
+        }
+        let html = '<span style="color:var(--accent-green); font-weight:800;">✓ ' + (isKo ? '충전 완료' : 'Refuel complete') + '</span> '
+            + '<a href="https://bscscan.com/tx/' + r.tx_hash + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent-blue); font-weight:700;">🔍 BscScan</a>'
+            + '<div style="font-size:0.7rem; margin-top:4px; color:var(--text-secondary);">'
+            + (isKo ? '이동 수량: ' : 'Sent ') + Number(r.amount_bnb).toFixed(4) + ' BNB '
+            + (r.from_address ? '· <span style="color:#F0B90B;">' + (isKo ? '소스' : 'from') + ' ' + String(r.from_address).slice(0, 10) + '…' + String(r.from_address).slice(-6) + '</span>' : '')
+            + ' · ' + (isKo ? '회사 BNB: ' : 'corporate BNB: ') + Number(r.corporate_bnb_before).toFixed(4) + ' → ' + Number(r.corporate_bnb_after).toFixed(4)
+            + '</div>';
+        res.innerHTML = html;
+        if (window.refreshCorporateBalances) { window.refreshCorporateBalances(); setTimeout(() => { window.refreshCorporateBalances(); }, 8000); }
+    } catch (e) {
+        res.innerHTML = '<span style="color:var(--accent-red); font-weight:800;">✗ ' + (isKo ? '충전 실패' : 'Refuel failed') + '</span> <span style="font-size:0.7rem;">' + (e.message || e) + '</span>';
+    }
 };
 
 window.showAdminList = async function (type) {
@@ -338,31 +574,37 @@ window.showAdminList = async function (type) {
             <h2 id="admin-list-title">Loading...</h2>
             <button class="icon-btn" onclick="closeModal()">&times;</button>
         </div>
-            <div id="admin-list-controls" style="margin-bottom:15px;"></div>
         <div id="admin-list-content" style="margin-top:15px;">Fetching data...</div>
     </div></div>`;
     m.classList.remove('hidden');
     const content = document.getElementById('admin-list-content');
     const title = document.getElementById('admin-list-title');
     try {
-        let html = '<div id="user-search-results" style="overflow-x:auto;"><table style="width:100%; border-collapse: collapse; font-size:0.8rem; text-align:left;">';
+        let html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse: collapse; font-size:0.8rem; text-align:left;">';
         if (type === 'users') {
             title.innerHTML = isKo ? '회원 목록 관리' : 'Member Management';
-            const data = await api.getAdminUsers();
+            const res = await api.getAdminUsers(1, 5000);
+            const data = Array.isArray(res) ? res : (res.data || []);
             window.adminUsersMap = {};
+            window._issuanceDepositMap = {};
             if (Array.isArray(data)) {
                 data.forEach(user => {
                     window.adminUsersMap[user.id] = user;
+                    if (user.issuance_status) {
+                        window._issuanceDepositMap[user.id] = { status: user.issuance_status, network: user.issuance_network || 'TRC-20', external_from: user.issuance_external_from || '', deposit_tx_hash: user.issuance_deposit_tx || '' };
+                    }
                 });
                 data.sort((a, b) => {
+                    const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+                    const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+                    if (tb !== ta) return tb - ta;
                     const nameA = (a.full_name || '').trim();
                     const nameB = (b.full_name || '').trim();
                     return nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' });
                 });
             }
-            const pendingWalletCount = data.filter(u => u.usdt_wallet_status === 'REQUESTED').length;
-            // Write controls to separate container
-            const controlsHtml = `
+            const pendingWalletCount = data.filter(u => u.usdt_wallet_status === 'REQUESTED' || u.usdt_bep20_wallet_status === 'REQUESTED').length;
+            html = `
                 ${pendingWalletCount > 0 ? `
                 <div style="background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.2); border-radius:8px; padding:12px 16px; margin-bottom:15px; display:flex; justify-content:space-between; align-items:center; flex-wrap: wrap; gap:10px;">
                     <div style="color:var(--accent-red); font-size:0.85rem; font-weight:600; display:flex; align-items:center; gap:8px;">
@@ -373,35 +615,40 @@ window.showAdminList = async function (type) {
                 </div>
                 ` : ''}
                 <div style="margin-bottom:15px; display:flex; gap:10px; align-items:center; background:rgba(255,255,255,0.02); padding:10px; border-radius:8px; border:1px solid var(--border-light); flex-wrap: wrap;">
-                    <input type="text" id="user-search-input" oninput="triggerUserSearch()" placeholder="${isKo ? '이름, 이메일, 또는 TeloX ID로 실시간 검색...' : 'Live search by name, email, or TeloX ID...'}" style="flex:1; min-width:200px; padding:10px 14px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white; font-size:0.85rem; outline:none; transition: border-color 0.2s;">
+                    <input type="text" id="user-search-input-users" oninput="triggerUserSearch()" placeholder="${isKo ? '이름, 이메일, 또는 TeloX ID로 실시간 검색...' : 'Live search by name, email, or TeloX ID...'}" style="flex:1; min-width:200px; padding:10px 14px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white; font-size:0.85rem; outline:none; transition: border-color 0.2s;">
                     <label style="display:flex; align-items:center; gap:6px; font-size:0.8rem; color:var(--text-secondary); cursor:pointer; user-select:none; white-space:nowrap; margin-right:10px;">
                         <input type="checkbox" id="wallet-request-filter" onchange="triggerUserSearch()" style="width:16px; height:16px; accent-color:var(--accent-gold); cursor:pointer;">
                         <span>${isKo ? '지갑 요청만 보기' : 'Wallet Requests Only'}</span>
                     </label>
-                    <button class="btn-outline" style="padding:10px 16px; font-size:0.8rem; border-radius:6px;" onclick="document.getElementById('user-search-input').value=''; document.getElementById('wallet-request-filter').checked=false; triggerUserSearch();">${isKo ? '초기화' : 'Clear'}</button>
-                </div>`;
-            document.getElementById('admin-list-controls').innerHTML = controlsHtml;
-            
-            // Table goes in persistent wrapper so search input stays
+                    <button class="btn-outline" style="padding:10px 16px; font-size:0.8rem; border-radius:6px;" onclick="document.getElementById('user-search-input-users').value=''; document.getElementById('wallet-request-filter').checked=false; triggerUserSearch();">${isKo ? '초기화' : 'Clear'}</button>
+                </div>
+                <div style="margin:-8px 0 8px; font-size:0.7rem; color:var(--text-secondary);">${isKo ? '최근 가입한 100명만 표시됩니다. 전체 회원을 찾으려면 검색하세요.' : 'Showing latest 100 registered members. Search to find anyone across all members.'}</div>
+                <div style="overflow-x:auto;">
+                <table style="width:100%; border-collapse: collapse; font-size:0.8rem; text-align:left;">
+            `;
                     html += `<tr style="border-bottom: 1px solid var(--border-light); color:var(--text-secondary);"><th style="padding:8px;">User</th><th style="padding:8px;">Status</th><th style="padding:8px;">Cash</th><th style="padding:8px;">Accumulated</th><th style="padding:8px; text-align:right;">Actions</th></tr>`;
             if (Array.isArray(data)) {
-                data.forEach(u => {
+                const MAX_SHOWN = 100;
+                window._allUsersSorted = data;
+                data.forEach((u, idx) => {
                     const uColor = u.status === 'deleted' ? 'var(--accent-red)' : 'var(--accent-green)';
                     const frozAttr = u.is_frozen ? 'frozen' : '';
-                    html += `<tr class="user-row" style="border-bottom: 1px solid var(--border-light); ${u.status === 'deleted' ? 'opacity:0.6' : ''}">
+                    const hiddenByCap = idx >= MAX_SHOWN ? 'display:none;' : '';
+                    html += `<tr class="user-row" data-user-idx="${idx}" style="border-bottom: 1px solid var(--border-light); ${hiddenByCap} ${u.status === 'deleted' ? 'opacity:0.6' : ''}">
                         <td style="padding:8px;">
                             <div class="user-searchable-name" style="font-weight:600;">${u.full_name || 'No Name'} <span style="font-weight:400; color:var(--accent-gold); font-size:0.75rem;">(@${u.username || 'N/A'})</span></div>
                             <div class="user-searchable-details" style="font-size:0.7rem; color:var(--text-secondary)">${u.email} | ID: ${u.telox_id} ${u.sponsor_info ? `| Sponsor: ${u.sponsor_info}` : ''}</div>
                             ${u.is_center_role ? '<span style="font-size:0.6rem; background:rgba(255,215,0,0.2); color:var(--accent-gold); padding:1px 4px; border-radius:4px; margin-right:4px;">Center Head</span>' : ''}
                             ${u.is_branch_role ? '<span style="font-size:0.6rem; background:rgba(59,130,246,0.2); color:#3b82f6; padding:1px 4px; border-radius:4px; margin-right:4px;">Branch Head</span>' : ''}
-                            ${u.usdt_wallet_status === 'REQUESTED' ? `<span style="font-size:0.6rem; background:rgba(239,68,68,0.15); color:var(--accent-red); padding:1px 4px; border-radius:4px; border:1px solid rgba(239,68,68,0.3); font-weight:bold;">USDT Wallet Requested</span>` : ''}
+                            ${u.usdt_wallet_status === 'REQUESTED' || u.usdt_bep20_wallet_status === 'REQUESTED' ? `<span style="font-size:0.6rem; background:rgba(239,68,68,0.15); color:var(--accent-red); padding:1px 4px; border-radius:4px; border:1px solid rgba(239,68,68,0.3); font-weight:bold;">USDT Wallet Requested</span>` : ''}
+                            ${u.issuance_status === 'DEPOSIT_RECEIVED' ? `<span style="font-size:0.6rem; background:rgba(34,197,94,0.15); color:var(--accent-green); padding:1px 4px; border-radius:4px; border:1px solid rgba(34,197,94,0.3); font-weight:bold;">$110 Deposit Received${u.issuance_deposit_tx ? ' ✓' : ''}</span>` : (u.issuance_status === 'PENDING_DEPOSIT' ? `<span style="font-size:0.6rem; background:rgba(255,183,77,0.15); color:var(--accent-gold); padding:1px 4px; border-radius:4px; border:1px solid rgba(255,183,77,0.3); font-weight:bold;">Waiting for $110 Deposit</span>` : '')}
                             ${u.is_frozen ? '<span style="font-size:0.6rem; background:rgba(100,149,237,0.15); color:#6495ed; padding:1px 4px; border-radius:4px; border:1px solid rgba(100,149,237,0.3); font-weight:bold; margin-left:4px;">🧊 FROZEN</span>' : ''}
                         </td>
                         <td style="padding:8px;"><span style="color:${uColor}; font-size:0.7rem; border:1px solid ${uColor}; padding:2px 4px; border-radius:4px;">${u.status.toUpperCase()}</span></td>
                         <td style="padding:8px;">$${fmt(u.cash_wallet)}</td>
                         <td style="padding:8px;">$${fmt(u.accumulated_income || 0)}</td>
                         <td style="padding:8px; text-align:right; white-space: nowrap;">
-                            ${u.usdt_wallet_status === 'REQUESTED' ? `
+                            ${(u.usdt_wallet_status === 'REQUESTED' || u.usdt_bep20_wallet_status === 'REQUESTED') ? `
                                 <button class="btn-primary" style="padding:4px 8px; font-size:0.7rem; margin-right:4px; background:var(--accent-green);" onclick="approveUsdtWalletRequest('${u.id}')">${isKo ? '지갑 승인' : 'Approve Wallet'}</button>
                                 <button class="btn-outline" style="padding:4px 8px; font-size:0.7rem; margin-right:4px; border:1px solid var(--accent-red); color:var(--accent-red); background:rgba(239,68,68,0.05);" onclick="rejectUsdtWalletRequest('${u.id}')">${isKo ? '거절' : 'Reject'}</button>
                             ` : ''}
@@ -411,12 +658,15 @@ window.showAdminList = async function (type) {
                                 <button class="btn-outline" style="padding:4px 8px; font-size:0.7rem; margin-right:4px; border:1px solid var(--accent-red); color:var(--accent-red); background:rgba(239,68,68,0.05);" onclick="toggleFreezeMember('${u.id}', true)">${isKo ? '동결' : 'Freeze'}</button>
                             `}
                             <button class="btn-secondary" style="padding:4px 8px; font-size:0.7rem; margin-right:4px; border:1px solid rgba(255,183,77,0.3); background:rgba(255,183,77,0.05); color:#ffb74d;" onclick="openManualPayoutModal('${u.id}')">${isKo ? '출금' : 'Payout'}</button>
+                            <button class="btn-outline" style="padding:4px 8px; font-size:0.7rem; margin-right:4px; border:1px solid var(--accent-gold); color:var(--accent-gold); background:rgba(212,175,55,0.05);" onclick="impersonateUser('${u.id}')">${isKo ? '로그인 전환' : 'Impersonate'}</button>
                             <button class="btn-outline" style="padding:4px 8px; font-size:0.7rem;" onclick="editAdminUser('${u.id}')">Edit</button>
                         </td>
                     </tr>`;
                 });
-            }        } else if (type === 'top_tiers') {
-            const data = await api.getAdminUsers();
+            }
+        } else if (type === 'top_tiers') {
+            const res = await api.getAdminUsers(1, 5000);
+            const data = Array.isArray(res) ? res : (res.data || []);
             window.adminUsersMap = {};
             window.lastAdminUsersList = data;
             if (Array.isArray(data)) {
@@ -541,7 +791,7 @@ window.showAdminList = async function (type) {
             html = summaryHtml + centersHtml + branchesHtml;
         } else if (type === 'high_rankers') {
             title.innerHTML = isKo ? '우수 직급자 관리' : 'High Ranker Management';
-            const resp = await api.getAdminHighRankers(1, 100); const data = resp.data || resp;
+            const data = await api.getAdminHighRankers();
             window.adminUsersMap = {};
             if (Array.isArray(data)) {
                 data.forEach(user => {
@@ -590,8 +840,8 @@ window.showAdminList = async function (type) {
             html = `
                 ${summaryHtml}
                 <div style="margin-bottom:15px; display:flex; gap:10px; align-items:center; background:rgba(255,255,255,0.02); padding:10px; border-radius:8px; border:1px solid var(--border-light);">
-                    <input type="text" id="user-search-input" oninput="triggerUserSearch()" placeholder="${isKo ? '이름, 이메일, 또는 TeloX ID로 실시간 검색...' : 'Live search by name, email, or TeloX ID...'}" style="flex:1; padding:10px 14px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white; font-size:0.85rem; outline:none; transition: border-color 0.2s;">
-                    <button class="btn-outline" style="padding:10px 16px; font-size:0.8rem; border-radius:6px;" onclick="document.getElementById('user-search-input').value=''; triggerUserSearch();">${isKo ? '초기화' : 'Clear'}</button>
+                    <input type="text" id="user-search-input-top-tiers" oninput="triggerUserSearch()" placeholder="${isKo ? '이름, 이메일, 또는 TeloX ID로 실시간 검색...' : 'Live search by name, email, or TeloX ID...'}" style="flex:1; padding:10px 14px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white; font-size:0.85rem; outline:none; transition: border-color 0.2s;">
+                    <button class="btn-outline" style="padding:10px 16px; font-size:0.8rem; border-radius:6px;" onclick="document.getElementById('user-search-input-users').value=''; triggerUserSearch();">${isKo ? '초기화' : 'Clear'}</button>
                 </div>
                 <div style="overflow-x:auto;">
                 <table style="width:100%; border-collapse: collapse; font-size:0.8rem; text-align:left;">
@@ -724,6 +974,18 @@ window.showAdminList = async function (type) {
             // Build tab header
             const pendingPayouts = Array.isArray(payoutData) ? payoutData.filter(r => r.status === 'PENDING').length : 0;
             const pendingUsdt = Array.isArray(usdtData) ? usdtData.filter(w => w.status === 'pending').length : 0;
+
+            // Sort: PENDING first (actionable on top), then by requested_at desc
+            if (Array.isArray(payoutData)) {
+                payoutData.sort((a, b) => {
+                    const aP = a.status === 'PENDING' ? 0 : 1;
+                    const bP = b.status === 'PENDING' ? 0 : 1;
+                    if (aP !== bP) return aP - bP;
+                    const ta = a.requested_at ? new Date(a.requested_at).getTime() : 0;
+                    const tb = b.requested_at ? new Date(b.requested_at).getTime() : 0;
+                    return tb - ta;
+                });
+            }
             
             html = `<div style="display:flex; gap:0; margin-bottom:15px; border-bottom:2px solid var(--border-light);">
                 <button id="payout-tab-requests" onclick="switchPayoutTab('requests')" style="flex:1; padding:10px; background:rgba(0,163,255,0.1); color:var(--accent-blue); font-weight:700; border:none; border-bottom:2px solid var(--accent-blue); cursor:pointer; font-size:0.8rem;">
@@ -787,60 +1049,165 @@ window.showAdminList = async function (type) {
             }
             html += '</table></div>';
         } else if (type === 'usdt_transactions') {
-            title.textContent = isKo ? 'USDT 거래 내역 (온체인 동기화)' : 'USDT Transactions History (On-chain Synced)';
+            title.textContent = isKo ? 'USDT 거래 내역 (TRC-20 + BEP-20, 온체인 동기화)' : 'USDT Transactions History (TRC-20 + BEP-20, On-chain Synced)';
+            // Auto-refresh every 30s while this view is open
+            window._usdtTxPolling = true;
+            if (window._usdtTxPollTimer) clearInterval(window._usdtTxPollTimer);
+            window._usdtTxPollTimer = setInterval(async () => {
+                const modalEl = document.getElementById('modal-container');
+                if (!window._usdtTxPolling || !document.getElementById('usdt-tx-tbody') || (modalEl && modalEl.classList.contains('hidden'))) {
+                    clearInterval(window._usdtTxPollTimer);
+                    window._usdtTxPollTimer = null;
+                    window._usdtTxPolling = false;
+                    return;
+                }
+                try {
+                    const fresh = await api.adminGetUsdtTransactions();
+                    const prevCount = (window._usdtTxData || []).length;
+                    const nowArr = Array.isArray(fresh) ? fresh : [];
+                    const newCount = nowArr.length;
+                    window._usdtTxData = nowArr;
+                    window._usdtTxFilter = window._usdtTxFilter || 'all';
+                    renderUsdtTxRows(window._usdtTxFilter);
+                    if (newCount > prevCount) {
+                        showToast(isKo ? `새 USDT 거래 ${newCount - prevCount}건이 동기화되었습니다.` : `${newCount - prevCount} new USDT transactions synced`, 'info');
+                    }
+                } catch (e) { /* keep view alive on transient errors */ }
+            }, 30000);
             const data = await api.adminGetUsdtTransactions();
-            html += `<tr style="border-bottom: 1px solid var(--border-light); color:var(--text-secondary);">
+            window._usdtTxData = Array.isArray(data) ? data : [];
+            window._usdtTxFilter = 'all';
+            window._usdtTxNetFilter = 'net-all';
+            // Filter tabs: All / Payout / Withdrawal / Deposit
+            const tabsHtml = `<div id="usdt-tx-tabs" style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+                ${[['all', isKo ? '전체' : 'All'], ['payout', isKo ? '회원 지갑 지급' : 'Payout to Member'], ['withdrawal', isKo ? '외부 출금' : 'Withdraw to External'], ['external_transfer', isKo ? '회사 외부 송금' : 'Corp External'], ['deposit', isKo ? '입금' : 'Deposit']].map(([f, lb]) => `<button class="usdt-tx-tab" data-filter="${f}" onclick="filterUsdtTx('${f}')" style="padding:6px 14px; font-size:0.75rem; border:1px solid var(--border-light); border-radius:6px; cursor:pointer; background:${f === 'all' ? 'var(--accent-gold)' : 'var(--bg-tertiary)'}; color:${f === 'all' ? 'black' : 'var(--text-secondary)'}; font-weight:${f === 'all' ? '800' : '600'};">${lb}</button>`).join('')}
+            </div>
+            <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+                ${[['net-all', isKo ? '🔄 전체 네트워크' : '🔄 All Networks'], ['net-trc20', '🟥 TRC-20'], ['net-bep20', '🟨 BEP-20']].map(([f, lb]) => `<button class="usdt-tx-net-tab" data-net="${f}" onclick="filterUsdtTxNet('${f}')" style="padding:5px 12px; font-size:0.7rem; border:1px solid var(--border-light); border-radius:6px; cursor:pointer; background:${f === 'net-all' ? 'var(--accent-gold)' : 'var(--bg-tertiary)'}; color:${f === 'net-all' ? 'black' : 'var(--text-secondary)'}; font-weight:${f === 'net-all' ? '800' : '600'};">${lb}</button>`).join('')}
+            </div>`;
+            html = tabsHtml + html;
+            // Pending wallet issuance section (external $110 payment verification)
+            try {
+                const issReqs = await apiCall('/api/admin/wallet-issuance-requests');
+                const activeReqs = Array.isArray(issReqs) ? issReqs.filter(r => r.status === 'PENDING_DEPOSIT' || r.status === 'DEPOSIT_RECEIVED') : [];
+                if (activeReqs.length > 0) {
+                    const issHtml = `
+                        <div style="background:rgba(255,183,77,0.06); border:1px solid rgba(255,183,77,0.25); border-radius:8px; padding:14px 16px; margin-bottom:15px;">
+                            <div style="font-weight:700; color:var(--accent-gold); font-size:0.85rem; margin-bottom:10px; display:flex; align-items:center; gap:8px;">
+                                <span>💳</span> ${isKo ? `대기 중인 USDT 지갑 발급 요청 (${activeReqs.length}건)` : `Pending USDT Wallet Issuance Requests (${activeReqs.length})`}
+                            </div>
+                            ${activeReqs.map(r => {
+                                const rn = r.network || 'TRC-20';
+                                const rBep20 = rn === 'BEP-20';
+                                const corpAddr = r.corporate_wallet_address || (rBep20 ? '0x1D30e1F7B3E5EC6F061A1B463e0dEe4b12A10174' : 'TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu');
+                                const corpExplorer = rBep20 ? `https://bscscan.com/address/${corpAddr}` : `https://tronscan.org/#/address/${corpAddr}`;
+                                return `
+                                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
+                                    <div style="font-size:0.8rem;">
+                                        <strong>${r.full_name || 'Member'}</strong> <span style="color:var(--text-secondary); font-size:0.7rem;">${r.user_email} | ${r.telox_id}</span>
+                                        <span style="font-size:0.62rem; font-weight:700; padding:2px 7px; border-radius:10px; margin-left:6px; background:${rBep20 ? 'rgba(240,185,11,0.15)' : 'rgba(199,139,74,0.15)'}; color:${rBep20 ? '#F0B90B' : '#c78b4a'}; border:1px solid ${rBep20 ? 'rgba(240,185,11,0.4)' : 'rgba(199,139,74,0.4)'};">${rn}</span>
+                                        <div style="font-size:0.7rem; color:var(--text-secondary);">
+                                            ${isKo ? '보낸 주소' : 'From'}: <span style="font-family:monospace;">${r.external_from_address || '-'}</span> | ${isKo ? '금액' : 'Amount'}: <strong>$${r.expected_amount.toFixed(2)}</strong> ($${(r.credited_amount||100).toFixed(2)} ${isKo ? '현금 지갑 충전' : 'cash credit'} + $${(r.fee_amount||10).toFixed(2)} ${isKo ? '수수료' : 'fee'})
+                                        </div>
+                                        ${r.deposit_tx_hash ? `
+                                        <div style="font-size:0.7rem; color:var(--accent-green); margin-top:4px;">
+                                            TX: <span style="font-family:monospace;">${r.deposit_tx_hash.slice(0,16)}</span>
+                                            <a href="${r.explorer_url || (rBep20 ? 'https://bscscan.com' : 'https://tronscan.org')}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-blue); font-weight:600; text-decoration:none; margin-left:6px;">🔍 ${rBep20 ? 'BscScan에서 확인' : 'TronScan에서 확인'}</a>
+                                        </div>` : ''}
+                                        <div style="font-size:0.68rem; color:var(--text-secondary); margin-top:4px;">
+                                            ${isKo ? '회사 지갑' : 'Corporate wallet'}: <span style="font-family:monospace;">${corpAddr}</span>
+                                            <a href="${corpExplorer}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-blue); font-weight:600; text-decoration:none; margin-left:6px;">🔍</a>
+                                        </div>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:10px;">
+                                        <span style="font-size:0.7rem; font-weight:700; color:${r.status === 'DEPOSIT_RECEIVED' ? 'var(--accent-green)' : 'var(--accent-gold)'};">
+                                            ${r.status === 'DEPOSIT_RECEIVED' ? `✅ ${isKo ? '입금 확인됨' : 'Deposit Received'}` : `⏳ ${isKo ? '입금 대기 중' : 'Awaiting Deposit'}`}
+                                        </span>
+                                        <button class="btn-primary" style="padding:5px 12px; font-size:0.72rem; background:${r.status === 'DEPOSIT_RECEIVED' ? 'var(--accent-green)' : 'var(--bg-tertiary)'}; border:1px solid ${r.status === 'DEPOSIT_RECEIVED' ? 'var(--accent-green)' : 'var(--border-light)'}; color:white; border-radius:5px; ${r.status === 'DEPOSIT_RECEIVED' ? 'cursor:pointer;' : 'cursor:not-allowed; opacity:0.6;'}" onclick="${r.status === 'DEPOSIT_RECEIVED' ? ("approveUsdtWalletRequest('" + r.member_id + "')") : "showToast((window.state && state.currentLang === 'ko') ? '입금이 확인된 후 발급할 수 있습니다.' : 'Deposit must be verified before issuing.')"}">${isKo ? '검토 및 발급' : 'Verify & Issue'}</button>
+                                        <button class="btn-outline" style="padding:5px 12px; font-size:0.72rem; border:1px solid var(--accent-red); color:var(--accent-red); border-radius:5px; cursor:pointer;" onclick="rejectUsdtWalletRequest('${r.member_id}')">${isKo ? '거절' : 'Reject'}</button>
+                                    </div>
+                                </div>`;
+                            }).join('')}
+                        </div>`;
+                    html = issHtml + html;
+                }
+            } catch (e) { /* issuance section is optional */ }
+            html += `<thead><tr style="border-bottom: 1px solid var(--border-light); color:var(--text-secondary);">
+                <th style="padding:8px;">${isKo ? '일시' : 'Date'}</th>
                 <th style="padding:8px;">${isKo ? '회원' : 'Member'}</th>
                 <th style="padding:8px;">${isKo ? '구분' : 'Type'}</th>
+                <th style="padding:8px;">${isKo ? '트랜잭션 해시 / 주소' : 'TX Hash / Address'}</th>
                 <th style="padding:8px;">${isKo ? '상세 설명' : 'Description'}</th>
                 <th style="padding:8px;">${isKo ? '금액' : 'Amount'}</th>
                 <th style="padding:8px;">${isKo ? '플랫폼 수수료' : 'Platform Fee'}</th>
                 <th style="padding:8px;">${isKo ? '온체인 가스' : 'On-Chain Gas'}</th>
                 <th style="padding:8px;">${isKo ? '상태' : 'Status'}</th>
-                <th style="padding:8px;">${isKo ? '트랜잭션 해시 / 주소' : 'TX Hash / Address'}</th>
-                <th style="padding:8px;">${isKo ? '일시' : 'Date'}</th>
-            </tr>`;
-            if (Array.isArray(data)) {
-                data.forEach(tx => {
-                    const statusColor = tx.status === 'completed' ? 'var(--accent-green)' : (tx.status === 'failed' ? 'var(--accent-red)' : 'var(--accent-gold)');
-                    const typeColor = tx.tx_type === 'deposit' ? 'var(--accent-green)' : 'var(--accent-red)';
-                    const hashDisplay = tx.tx_hash ? `
-                        <div style="display:flex; align-items:center; gap:4px; font-family:monospace; font-size:0.65rem;">
-                            <span>${tx.tx_hash.slice(0, 10)}...${tx.tx_hash.slice(-10)}</span>
-                            <button class="icon-btn" style="padding:1px 4px; font-size:0.5rem;" onclick="copyText('${tx.tx_hash}')">📋</button>
-                        </div>
-                    ` : '-';
-                    
-                    const gasId = `gas-${tx.id}`;
-                    const gasTrigger = tx.tx_hash && tx.tx_hash !== 'manual' && tx.tx_hash !== 'pending_trx' && tx.tx_hash !== 'manual_override' ? `
-                        <div id="${gasId}">
-                            <button class="btn-outline" style="padding:2px 6px; font-size:0.55rem; border:1px solid rgba(255,183,77,0.3); background:rgba(255,183,77,0.05); color:var(--accent-gold);" onclick="inspectOnChainFee('${tx.tx_hash}', '${gasId}')">
-                                🔍 ${isKo ? '가스 확인' : 'Check Gas'}
-                            </button>
-                        </div>
-                    ` : '<span style="font-size:0.65rem; color:var(--text-secondary);">N/A</span>';
-
-                    html += `<tr style="border-bottom: 1px solid var(--border-light);">
-                        <td style="padding:8px;">
-                            <div style="font-weight:600;font-size:0.8rem;">${tx.full_name || 'N/A'}</div>
-                            <div style="font-size:0.65rem;color:var(--text-secondary)">${tx.user_email || ''}</div>
-                        </td>
-                        <td style="padding:8px;"><span style="font-size:0.65rem;font-weight:bold;color:${typeColor};text-transform:uppercase;">${tx.tx_type}</span></td>
-                        <td style="padding:8px; font-size:0.7rem; color:var(--text-secondary); max-width:250px; overflow:hidden; text-overflow:ellipsis;" title="${tx.description || ''}">${tx.description || ''}</td>
-                        <td style="padding:8px; color:${typeColor}; font-weight:600;">${tx.tx_type === 'deposit' ? '+' : '-'}${tx.amount.toFixed(2)} USDT</td>
-                        <td style="padding:8px; font-weight:500; font-size:0.75rem; color:var(--text-secondary);">${tx.fee > 0 ? tx.fee.toFixed(2) + ' USDT' : '-'}</td>
-                        <td style="padding:8px;">${gasTrigger}</td>
-                        <td style="padding:8px;"><span style="color:${statusColor}; font-size:0.7rem; font-weight:700; text-transform:uppercase;">${tx.status}</span></td>
-                        <td style="padding:8px;">
-                            ${hashDisplay}
-                            ${tx.to_address ? `<div style="font-size:0.6rem; color:var(--text-secondary); margin-top:2px;">To: ${tx.to_address}</div>` : ''}
-                        </td>
-                        <td style="padding:8px; font-size:0.65rem; color:var(--text-secondary);">${tx.created_at ? new Date(tx.created_at).toLocaleString() : ''}</td>
-                    </tr>`;
-                });
-            } else {
-                html += `<tr><td colspan="9" style="padding:20px; text-align:center; color:var(--text-secondary);">${isKo ? '거래 내역이 없습니다.' : 'No transactions history found.'}</td></tr>`;
-            }
+            </tr></thead><tbody id="usdt-tx-tbody"></tbody>`;
+        } else if (type === 'suppliers') {
+            title.textContent = isKo ? '공급망 (공급사 배분)' : 'Supply Chain (Supplier Allocation)';
+            const data = await apiCall('/api/admin/suppliers');
+            const prods = Array.isArray(data.products) ? data.products : [];
+            const supps = Array.isArray(data.suppliers) ? data.suppliers : [];
+            const productChecks = prods.map(p => `
+                <label style="display:flex; align-items:center; gap:6px; font-size:0.75rem; color:var(--text-primary); cursor:pointer;">
+                    <input type="checkbox" class="sup-prod-check" value="${p.id}" style="accent-color:var(--accent-gold);"> ${p.name_en || ('Product ' + p.id)} ($${p.price})
+                </label>
+            `).join('');
+            const now = Date.now();
+            html = `
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:18px;">
+                    <div style="background:rgba(34,197,94,0.06); border:1px solid rgba(34,197,94,0.2); border-radius:10px; padding:14px;">
+                        <div style="font-size:0.7rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px;">${isKo ? '공급사 수' : 'Suppliers'}</div>
+                        <div style="font-size:1.3rem; font-weight:800; margin-top:4px;">${supps.length}</div>
+                    </div>
+                    <div style="background:rgba(255,183,77,0.06); border:1px solid rgba(255,183,77,0.25); border-radius:10px; padding:14px;">
+                        <div style="font-size:0.7rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px;">${isKo ? '등록 제품' : 'Products'}</div>
+                        <div style="font-size:1.3rem; font-weight:800; color:var(--accent-gold); margin-top:4px;">${prods.length}</div>
+                    </div>
+                    <div style="background:rgba(100,149,237,0.06); border:1px solid rgba(100,149,237,0.2); border-radius:10px; padding:14px;">
+                        <div style="font-size:0.7rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px;">${isKo ? '유효 코드' : 'Active Codes'}</div>
+                        <div style="font-size:1.3rem; font-weight:800; margin-top:4px;">${supps.filter(s => s.temp_code && s.temp_code_expires && new Date(s.temp_code_expires).getTime() > now).length}</div>
+                    </div>
+                </div>
+                <div style="background:rgba(255,183,77,0.05); border:1px solid rgba(255,183,77,0.2); border-radius:8px; padding:14px 16px; margin-bottom:15px;">
+                    <div style="font-weight:700; color:var(--accent-gold); font-size:0.8rem; margin-bottom:8px;">${isKo ? '➕ 공급사 추가' : '➕ Add Supplier'}</div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                        <input type="text" id="sup-company" placeholder="${isKo ? '회사명' : 'Company Name'}" style="flex:1; min-width:140px; padding:9px 10px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-secondary); color:white; font-size:0.8rem; outline:none;">
+                        <input type="number" id="sup-pct" placeholder="${isKo ? '배분 %' : 'Allocation %'}" value="25" style="width:100px; padding:9px 10px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-secondary); color:white; font-size:0.8rem; outline:none;">
+                    </div>
+                    <div style="margin-bottom:8px; display:flex; gap:14px; flex-wrap:wrap;">${productChecks}</div>
+                    <button class="btn-primary" style="padding:9px 18px; background:var(--accent-gold); border:none; color:#000; font-weight:700; border-radius:6px; cursor:pointer;" onclick="addAdminSupplier()">${isKo ? '공급사 생성' : 'Create Supplier'}</button>
+                </div>
+                <table style="width:100%; border-collapse:collapse; font-size:0.8rem;">
+                    <tr style="border-bottom:1px solid var(--border-light); color:var(--text-secondary);">
+                        <th style="padding:8px; text-align:left;">${isKo ? '회사명' : 'Company'}</th>
+                        <th style="padding:8px; text-align:left;">${isKo ? '배분' : 'Alloc %'}</th>
+                        <th style="padding:8px; text-align:left;">${isKo ? '제품' : 'Products'}</th>
+                        <th style="padding:8px; text-align:left;">${isKo ? '인증 코드' : 'Auth Code'}</th>
+                        <th style="padding:8px; text-align:left;">${isKo ? '상태' : 'Status'}</th>
+                        <th style="padding:8px; text-align:right;">${isKo ? '작업' : 'Action'}</th>
+                    </tr>
+                    ${supps.map(s => {
+                        const codeValid = s.temp_code && s.temp_code_expires && new Date(s.temp_code_expires).getTime() > now;
+                        return `
+                        <tr style="border-bottom:1px solid rgba(255,255,255,0.04);">
+                            <td style="padding:8px; font-weight:600;">${s.company_name || s.username}</td>
+                            <td style="padding:8px; color:var(--accent-gold); font-weight:700;">${s.allocation_pct}%</td>
+                            <td style="padding:8px; font-size:0.7rem; color:var(--text-secondary); max-width:160px;">${prods.filter(p => (s.product_ids || []).includes(p.id)).map(p => p.name_en).join(', ') || '-'}</td>
+                            <td style="padding:8px; font-size:0.7rem;">${codeValid ? `<span style="font-family:monospace; font-weight:700; letter-spacing:1px; color:var(--accent-green);">${s.temp_code}</span> <span style="color:var(--text-secondary);">(${(Math.max(0, new Date(s.temp_code_expires).getTime() - now) / 60000).toFixed(0)}m)</span>` : `<span style="color:var(--text-secondary);">${isKo ? '없음' : 'None'}</span>`}</td>
+                            <td style="padding:8px;"><span style="font-size:0.68rem; font-weight:700; color:${s.is_active ? 'var(--accent-green)' : 'var(--accent-red)'}; border:1px solid ${s.is_active ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'}; padding:2px 8px; border-radius:4px;">${s.is_active ? (isKo ? '활성' : 'Active') : (isKo ? '비활성' : 'Inactive')}</span></td>
+                            <td style="padding:8px; text-align:right; white-space:nowrap;">
+                                <button class="btn-primary" style="padding:4px 10px; font-size:0.7rem; background:var(--accent-gold); border:none; color:#000; border-radius:5px; margin-right:4px;" onclick="genSupplierCode('${s.id}')">🔑 ${isKo ? '코드 발급' : 'Auth Code'}</button>
+                                <button class="btn-outline" style="padding:4px 10px; font-size:0.7rem; border:1px solid var(--border-light); margin-right:4px;" onclick="copySupplierLink('${s.id}', '${s.secure_link || ''}')">🔗 ${isKo ? '링크' : 'Link'}</button>
+                                <button class="btn-outline" style="padding:4px 10px; font-size:0.7rem; border:1px solid var(--border-light); margin-right:4px;" onclick="editAdminSupplier('${s.id}')">${isKo ? '편집' : 'Edit'}</button>
+                                <button class="btn-outline" style="padding:4px 10px; font-size:0.7rem; border:1px solid ${s.is_active ? 'var(--accent-red)' : 'var(--accent-green)'}; color:${s.is_active ? 'var(--accent-red)' : 'var(--accent-green)'};" onclick="toggleAdminSupplier('${s.id}', ${s.is_active ? 'false' : 'true'})">${s.is_active ? (isKo ? '비활성' : 'Off') : (isKo ? '활성' : 'On')}</button>
+                            </td>
+                        </tr>`;
+                    }).join('')}
+                </table>
+                <div style="margin-top:14px; font-size:0.7rem; color:var(--text-secondary); line-height:1.6;">
+                    💡 ${isKo ? '공급사에게 보안 링크와 임시 인증 코드를 보내세요. 공급사는 링크를 열고 코드를 입력해 자신의 제품 매출과 배분액만 확인할 수 있습니다.' : 'Send each supplier their secure link + a temporary auth code. They open the link and enter the code to view their product sales and allocation (no login needed).'}
+                </div>`;
         } else if (type === 'all_transactions') {
             title.textContent = 'All Transactions (Deep Audit)';
             const data = await api.getAdminTransactions('ALL');
@@ -879,18 +1246,32 @@ window.showAdminList = async function (type) {
                         <div style="font-size:0.85rem; font-weight:700; color:var(--accent-gold); margin-bottom:12px; display:flex; align-items:center; gap:6px;">
                             <span>🚀</span> ${isKo ? '신규 코인 에어드랍 실행' : 'Execute New Coin Airdrop'}
                         </div>
+                        <div style="display:flex; align-items:center; gap:14px; margin-bottom:12px; padding:8px 12px; background:rgba(0,0,0,0.2); border-radius:6px;">
+                            <label style="display:flex; align-items:center; gap:6px; font-size:0.75rem; color:var(--text-primary); cursor:pointer;">
+                                <input type="radio" name="airdrop-target" value="single" id="airdrop-target-single" checked onchange="toggleAirdropTarget()">
+                                ${isKo ? '단일 회원' : 'Single Member'}
+                            </label>
+                            <label style="display:flex; align-items:center; gap:6px; font-size:0.75rem; color:var(--text-primary); cursor:pointer; font-weight:700; color:var(--accent-gold);">
+                                <input type="radio" name="airdrop-target" value="all" id="airdrop-target-all" onchange="toggleAirdropTarget()">
+                                🪙 ${isKo ? '전체 회원 (10분 에어드랍 이벤트)' : 'All Members (10-min Airdrop Event)'}
+                            </label>
+                        </div>
                         <div style="display:grid; grid-template-columns: 2fr 1.2fr 2fr auto; gap:10px; align-items:end;">
-                            <div>
+                            <div id="airdrop-email-wrap">
                                 <label style="font-size:0.65rem; color:var(--text-secondary); display:block; margin-bottom:4px;">${isKo ? '수신자 이메일' : 'Recipient Email'}</label>
-                                <input type="email" id="airdrop-email" placeholder="member@email.com" required style="width:100%; padding:8px 12px; background:var(--bg-tertiary); border:1px solid rgba(255,255,255,0.08); border-radius:6px; color:white; font-size:0.8rem; height:36px; box-sizing:border-box;">
+                                <input type="email" id="airdrop-email" placeholder="member@email.com" style="width:100%; padding:8px 12px; background:var(--bg-tertiary); border:1px solid rgba(255,255,255,0.08); border-radius:6px; color:white; font-size:0.8rem; height:36px; box-sizing:border-box;">
+                            </div>
+                            <div id="airdrop-conductor-wrap" style="display:none;">
+                                <label style="font-size:0.65rem; color:var(--text-secondary); display:block; margin-bottom:4px;">${isKo ? '진행자 (컨덕터) 이메일' : 'Conductor (member) Email'}</label>
+                                <input type="email" id="airdrop-conductor" placeholder="conductor@member.com" style="width:100%; padding:8px 12px; background:var(--bg-tertiary); border:1px solid rgba(255,255,255,0.08); border-radius:6px; color:white; font-size:0.8rem; height:36px; box-sizing:border-box;">
                             </div>
                             <div>
-                                <label style="font-size:0.65rem; color:var(--text-secondary); display:block; margin-bottom:4px;">${isKo ? '코인 수량' : 'Coin Amount'}</label>
+                                <label style="font-size:0.65rem; color:var(--text-secondary); display:block; margin-bottom:4px;">${isKo ? '코인 수량 (1인당)' : 'Coin Amount (per member)'}</label>
                                 <input type="number" id="airdrop-amount" placeholder="100" required min="0.01" step="any" style="width:100%; padding:8px 12px; background:var(--bg-tertiary); border:1px solid rgba(255,255,255,0.08); border-radius:6px; color:white; font-size:0.8rem; height:36px; box-sizing:border-box;">
                             </div>
                             <div>
                                 <label style="font-size:0.65rem; color:var(--text-secondary); display:block; margin-bottom:4px;">${isKo ? '메모 / 사유' : 'Memo / Description'}</label>
-                                <input type="text" id="airdrop-desc" placeholder="${isKo ? '우수 활동 인센티브' : 'Top activity incentive'}" style="width:100%; padding:8px 12px; background:var(--bg-tertiary); border:1px solid rgba(255,255,255,0.08); border-radius:6px; color:white; font-size:0.8rem; height:36px; box-sizing:border-box;">
+                                <input type="text" id="airdrop-desc" placeholder="${isKo ? 'TeloX 코인 에어드랍 이벤트' : 'TeloX Coin Airdrop Event'}" style="width:100%; padding:8px 12px; background:var(--bg-tertiary); border:1px solid rgba(255,255,255,0.08); border-radius:6px; color:white; font-size:0.8rem; height:36px; box-sizing:border-box;">
                             </div>
                             <div>
                                 <button id="airdrop-submit-btn" class="btn-primary" onclick="executeAdminAirdrop()" style="height:36px; padding:0 15px; font-size:0.75rem; font-weight:700; white-space:nowrap; background:var(--accent-gold); color:black; border:none; border-radius:6px; cursor:pointer;">
@@ -898,7 +1279,27 @@ window.showAdminList = async function (type) {
                                 </button>
                             </div>
                         </div>
-                    </div>` + html;
+                        <div id="airdrop-event-info" style="display:none; margin-top:10px; padding:8px 12px; background:rgba(255,165,0,0.1); border:1px solid rgba(255,165,0,0.3); border-radius:6px; font-size:0.7rem; color:var(--accent-gold);">
+                            ⏱️ ${isKo ? '진행자(컨덕터)에게 인증 코드가 시스템 메시지로 전송됩니다. 진행자가 자격이 되는 회원에게 오프라인으로 안내하면, 회원은 10분 이내에 코드를 입력하여 코인을 수령할 수 있습니다.' : 'An auth code is sent to the conductor via system message. The conductor notifies qualified members off-line, and members must enter the code to claim within 10 minutes.'}
+                        </div>
+                    </div>
+
+                    <!-- Active Events List -->
+                    ${(summary.active_events && summary.active_events.length > 0) ? `
+                    <div style="background:rgba(255,165,0,0.05); border:1px solid rgba(255,165,0,0.25); border-radius:12px; padding:15px; margin-bottom:20px;">
+                        <div style="font-size:0.85rem; font-weight:700; color:var(--accent-gold); margin-bottom:12px; display:flex; align-items:center; gap:6px;">
+                            <span>⏱️</span> ${isKo ? '진행 중인 에어드랍 이벤트' : 'Active Airdrop Events'}
+                        </div>
+                        ${summary.active_events.map(e => `
+                            <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; background:rgba(0,0,0,0.2); border-radius:6px; margin-bottom:6px; font-size:0.75rem;">
+                                <div>
+                                    <div style="font-weight:700; color:var(--text-primary);">${e.description || 'Airdrop Event'}</div>
+                                    <div style="color:var(--text-secondary); font-size:0.65rem;">${e.amount_per_member} coins/member · ${e.claim_count} claimed · expires ${new Date(e.expires_at).toLocaleTimeString()}</div>
+                                </div>
+                                <div style="font-weight:700; color:var(--accent-gold);" id="airdrop-countdown-${e.event_id}">—:—</div>
+                            </div>
+                        `).join('')}
+                    </div>` : ''}` + html;
                 } catch(e) { console.error('Coin summary error', e); }
             } else {
                 title.textContent = 'Incentives Ledger';
@@ -978,11 +1379,13 @@ window.showAdminList = async function (type) {
                 `;
             } else {
                 pendingReqs.forEach(r => {
+                    const pName = (r.member_name && r.member_name.trim()) || (isKo ? '이름 없음' : 'NoName');
+                    const pUname = r.member_telox_id || (r.member_email || 'N/A');
                     pendingTableHtml += `
                         <tr style="border-bottom:1px solid var(--border-light);">
                             <td style="padding:8px;">
-                                <div style="font-weight:600;">${r.member_name}</div>
-                                <div style="font-size:0.7rem; color:var(--text-secondary)">ID: ${r.member_telox_id} | ${r.member_email}</div>
+                                <div style="font-weight:600;">${pName}</div>
+                                <div style="font-size:0.7rem; color:var(--text-secondary)">ID: ${pUname}</div>
                             </td>
                             <td style="padding:8px; font-weight:600; color:var(--accent-gold);">${r.requested_address}@teloxlife.com</td>
                             <td style="padding:8px; max-width:250px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${r.reason || ''}">${r.reason || '-'}</td>
@@ -1022,12 +1425,14 @@ window.showAdminList = async function (type) {
                 `;
             } else {
                 accounts.forEach(a => {
+                    const aName = (a.member_name && a.member_name.trim()) || (isKo ? '이름 없음' : 'NoName');
+                    const aUname = a.member_telox_id || (a.member_email || 'N/A');
                     const statusColor = a.status === 'ACTIVE' ? 'var(--accent-green)' : (a.status === 'SUSPENDED' ? 'var(--accent-gold)' : 'var(--accent-red)');
                     accountsTableHtml += `
                         <tr style="border-bottom:1px solid var(--border-light);">
                             <td style="padding:8px;">
-                                <div style="font-weight:600;">${a.member_name}</div>
-                                <div style="font-size:0.7rem; color:var(--text-secondary)">ID: ${a.member_telox_id}</div>
+                                <div style="font-weight:600;">${aName}</div>
+                                <div style="font-size:0.7rem; color:var(--text-secondary)">ID: ${aUname}</div>
                             </td>
                             <td style="padding:8px; font-weight:600; color:var(--accent-gold);">${a.email_address}</td>
                             <td style="padding:8px;">${a.quota_mb} MB</td>
@@ -1067,12 +1472,9 @@ window.showAdminList = async function (type) {
         }
         html += '</table></div>';
         content.innerHTML = html;
+        if (type === 'usdt_transactions' && window.renderUsdtTxRows) renderUsdtTxRows(window._usdtTxFilter || 'all');
     } catch (e) {
-        if (content) {
-            content.innerHTML = 'Error loading data: ' + e.message;
-        } else {
-            console.error('Error loading data (content element not found):', e);
-        }
+        content.innerHTML = 'Error loading data: ' + e.message;
     }
 };
 
@@ -1350,10 +1752,26 @@ window.updateOrderStatus = async function (orderId, status) {
     m.classList.remove('hidden');
     
     document.getElementById('btn-order-status-confirm').onclick = async () => {
+        const isCompleting = status === 'COMPLETED';
         closeModal();
+        const overlayId = showProcessingOverlay(isKo
+            ? (isCompleting ? '수익 분배 처리 중...' : '주문 상태 처리 중...')
+            : (isCompleting ? 'Processing Distribution...' : 'Processing order status...'),
+            isKo
+            ? '모든 관련 회원 지갑에 수당이 분배되고 있습니다. 잠시만 기다려 주세요.'
+            : isCompleting
+                ? 'Calculating and distributing commissions, rank bonuses and pool payouts to all qualified members. Please wait — this may take a moment as the network grows.'
+                : 'Updating the order. Please wait — this may take a moment.');
         try {
             await api.updateOrderStatus(orderId, status);
-            showToast(isKo ? '주문 상태가 업데이트되었습니다.' : 'Status updated successfully');
+            hideProcessingOverlay(overlayId);
+            if (isCompleting) {
+                showSuccessCelebration(isKo
+                    ? '분배 완료! 모든 수당이 회원 지갑에 지급되었습니다.'
+                    : 'Distribution Complete! All commissions and bonuses have been credited to member wallets.');
+            } else {
+                showBigSuccess(isKo ? '주문 상태가 업데이트되었습니다.' : 'Order status updated successfully.');
+            }
             if (window.refreshAdminDashboard) {
                 await window.refreshAdminDashboard();
             }
@@ -1361,10 +1779,117 @@ window.updateOrderStatus = async function (orderId, status) {
                 showAdminList('sales');
             }
         } catch (e) {
+            hideProcessingOverlay(overlayId);
             showToast(isKo ? '업데이트 실패: ' + e.message : 'Failed to update status: ' + e.message);
             console.error('Error in updateOrderStatus:', e);
         }
     };
+};
+
+let _processingOverlayStyleAdded = false;
+
+window._ensureProcessingStyles = function() {
+    if (_processingOverlayStyleAdded || document.getElementById('processing-overlay-style')) {
+        _processingOverlayStyleAdded = true;
+        return;
+    }
+    const style = document.createElement('style');
+    style.id = 'processing-overlay-style';
+    style.textContent = `
+        @keyframes spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @keyframes processing-pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+        @keyframes processing-bar { 0% { left: -35%; } 100% { left: 100%; } }
+        @keyframes success-pop { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.08); } 100% { transform: scale(1); opacity: 1; } }
+        @keyframes success-check { 0% { stroke-dashoffset: 40; } 100% { stroke-dashoffset: 0; } }
+        @keyframes success-glow { 0%, 100% { box-shadow: 0 0 30px rgba(34, 197, 94, 0.5); } 50% { box-shadow: 0 0 60px rgba(34, 197, 94, 0.9); } }
+        @keyframes confetti-fall { 0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; } 100% { transform: translateY(110vh) rotate(720deg); opacity: 0; } }
+        #processing-overlay { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; background: rgba(5, 8, 14, 0.88); backdrop-filter: blur(6px); font-family: inherit; }
+        #processing-overlay .proc-card { background: var(--bg-secondary); border: 1px solid var(--accent-gold); border-radius: 16px; padding: 40px 48px; max-width: 460px; width: 90%; text-align: center; position: relative; overflow: hidden; box-shadow: 0 0 50px rgba(212, 175, 55, 0.25); }
+        #processing-overlay .proc-spinner { width: 72px; height: 72px; margin: 0 auto 20px; border: 5px solid rgba(212, 175, 55, 0.2); border-top-color: var(--accent-gold); border-radius: 50%; animation: spin-slow 0.9s linear infinite; }
+        #processing-overlay .proc-title { font-size: 1.35rem; font-weight: 800; color: var(--accent-gold); margin-bottom: 12px; animation: processing-pulse 1.5s ease-in-out infinite; }
+        #processing-overlay .proc-sub { font-size: 0.9rem; color: var(--text-secondary); line-height: 1.6; margin-bottom: 24px; }
+        #processing-overlay .proc-bar-wrap { height: 6px; background: rgba(255, 255, 255, 0.08); border-radius: 3px; overflow: hidden; position: relative; }
+        #processing-overlay .proc-bar { position: absolute; top: 0; bottom: 0; width: 35%; background: linear-gradient(90deg, transparent, var(--accent-gold), transparent); border-radius: 3px; animation: processing-bar 1.3s linear infinite; }
+        #processing-overlay .proc-meta { margin-top: 14px; font-size: 0.75rem; color: var(--text-muted); }
+        #processing-overlay .proc-dots::after { content: '...'; animation: processing-pulse 1s ease-in-out infinite; }
+    `;
+    document.head.appendChild(style);
+    _processingOverlayStyleAdded = true;
+};
+
+window.showProcessingOverlay = function(title, subtitle) {
+    _ensureProcessingStyles();
+    const overlay = document.createElement('div');
+    overlay.id = 'processing-overlay';
+    overlay.innerHTML = `
+        <div class="proc-card">
+            <div class="proc-spinner"></div>
+            <div class="proc-title">${title}</div>
+            <div class="proc-sub">${subtitle}</div>
+            <div class="proc-bar-wrap"><div class="proc-bar"></div></div>
+            <div class="proc-meta">${title}<span class="proc-dots"></span></div>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    return overlay;
+};
+
+window.hideProcessingOverlay = function(overlay) {
+    if (overlay && overlay.parentElement) {
+        overlay.style.transition = 'opacity 0.3s ease';
+        overlay.style.opacity = '0';
+        setTimeout(() => overlay.remove(), 300);
+    }
+};
+
+window.showSuccessCelebration = function(message) {
+    _ensureProcessingStyles();
+    const colors = ['#d4af37', '#22c55e', '#f59e0b', '#ef4444', '#0ea5e9', '#a855f7', '#f97316'];
+    let confetti = '';
+    for (let i = 0; i < 60; i++) {
+        const left = Math.random() * 100;
+        const delay = Math.random() * 1.5;
+        const duration = 2.5 + Math.random() * 2;
+        const size = 6 + Math.random() * 8;
+        const color = colors[Math.floor(Math.random() * colors.length)];
+        confetti += `<div style="position:absolute; top:0; left:${left}%; width:${size}px; height:${size * 0.5}px; background:${color}; border-radius:2px; animation:confetti-fall ${duration}s linear ${delay}s infinite;"></div>`;
+    }
+    const el = document.createElement('div');
+    el.id = 'processing-overlay';
+    el.style.cssText = 'position:fixed; inset:0; z-index:99999; display:flex; align-items:center; justify-content:center; background:rgba(5,8,14,0.9); backdrop-filter:blur(6px);';
+    el.innerHTML = `
+        <div style="position:absolute; inset:0; overflow:hidden; pointer-events:none;">${confetti}</div>
+        <div style="background:linear-gradient(135deg, #0f1a12 0%, #1a2a1c 100%); border:2px solid var(--accent-green); border-radius:20px; padding:48px 56px; max-width:520px; width:90%; text-align:center; animation:success-pop 0.5s ease, success-glow 2s ease-in-out infinite; position:relative;">
+            <svg width="90" height="90" viewBox="0 0 52 52" style="margin:0 auto 16px; display:block;">
+                <circle cx="26" cy="26" r="24" fill="none" stroke="var(--accent-green)" stroke-width="3"/>
+                <path d="M14 27l8 8 16-16" fill="none" stroke="var(--accent-green)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" style="stroke-dasharray:40; stroke-dashoffset:40; animation:success-check 0.6s ease 0.3s forwards;"/>
+            </svg>
+            <div style="font-size:1.5rem; font-weight:800; color:var(--accent-green); margin-bottom:10px;">✅ DISTRIBUTION COMPLETE</div>
+            <div style="font-size:0.95rem; color:var(--text-primary); line-height:1.6; margin-bottom:22px;">${message}</div>
+            <button onclick="this.closest('#processing-overlay').remove()" class="btn-primary" style="padding:12px 40px; background:var(--accent-green); border:none; color:#04150a; font-weight:800; border-radius:8px; cursor:pointer; font-size:0.95rem;">OK</button>
+        </div>
+    `;
+    document.body.appendChild(el);
+    const okBtn = el.querySelector('button');
+    if (okBtn) okBtn.focus();
+};
+
+window.showBigSuccess = function(message) {
+    _ensureProcessingStyles();
+    const el = document.createElement('div');
+    el.id = 'processing-overlay';
+    el.style.cssText = 'position:fixed; inset:0; z-index:99999; display:flex; align-items:center; justify-content:center; background:rgba(5,8,14,0.9); backdrop-filter:blur(6px);';
+    el.innerHTML = `
+        <div style="background:var(--bg-secondary); border:2px solid var(--accent-green); border-radius:20px; padding:48px 56px; max-width:520px; width:90%; text-align:center; animation:success-pop 0.5s ease, success-glow 2s ease-in-out infinite;">
+            <div style="font-size:3rem; margin-bottom:12px;">✅</div>
+            <div style="font-size:1.4rem; font-weight:800; color:var(--accent-green); margin-bottom:10px;">SUCCESS</div>
+            <div style="font-size:0.95rem; color:var(--text-primary); line-height:1.6; margin-bottom:22px;">${message}</div>
+            <button onclick="this.closest('#processing-overlay').remove()" class="btn-primary" style="padding:12px 40px; background:var(--accent-green); border:none; color:#04150a; font-weight:800; border-radius:8px; cursor:pointer; font-size:0.95rem;">OK</button>
+        </div>
+    `;
+    document.body.appendChild(el);
+    const okBtn = el.querySelector('button');
+    if (okBtn) okBtn.focus();
 };
 
 window.showAdminNetworkTree = async function () {
@@ -1409,7 +1934,10 @@ window.editAdminUser = function (userId) {
             <input type="text" id="edit-user-username" value="${u.username || ''}" required style="margin-bottom:15px; width:100%;" placeholder="${isKo ? '영문, 숫자, _ 기호만 허용 (최소 4자)' : 'Alphanumeric & underscores, min 4 chars'}">
 
             <label style="font-size:0.8rem; color:var(--text-secondary)">${isKo ? '새 비밀번호 (변경할 경우만 입력)' : 'New Password (only to change)'}</label>
-            <input type="password" id="edit-user-password" placeholder="${isKo ? '변경할 비밀번호 입력...' : 'Enter new password to change...'}" style="margin-bottom:15px; width:100%;">
+            <div style="position:relative;">
+                <input type="password" id="edit-user-password" placeholder="${isKo ? '변경할 비밀번호 입력...' : 'Enter new password to change...'}" style="margin-bottom:15px; width:100%; padding-right:42px;">
+                <button type="button" id="edit-user-password-peek" onclick="togglePasswordPeek('edit-user-password','edit-user-password-peek')" style="position:absolute; right:8px; top:4px; background:transparent; border:none; cursor:pointer; font-size:1rem; padding:6px; opacity:0.55; color:var(--text-secondary);" title="Show">👁</button>
+            </div>
 
             <label style="font-size:0.8rem; color:var(--text-secondary)">${isKo ? '직급' : 'Rank'}</label>
             <input type="text" id="edit-user-rank" value="${u.rank || 'General'}" required style="margin-bottom:15px; width:100%;">
@@ -1753,17 +2281,31 @@ window.closeSubModal = function() {
 window.executeAdminAirdrop = async function() {
     const email = document.getElementById('airdrop-email').value.trim();
     const amount = document.getElementById('airdrop-amount').value.trim();
-    const desc = document.getElementById('airdrop-desc').value.trim() || 'Admin Incentive Airdrop';
-    
-    if (!email || !amount) {
-        alert(state.currentLang === 'ko' ? '이메일과 수량을 입력해 주세요.' : 'Please enter email and amount.');
+    const desc = document.getElementById('airdrop-desc').value.trim();
+    const target = document.getElementById('airdrop-target-all').checked ? 'all' : 'single';
+    const conductor = document.getElementById('airdrop-conductor') ? document.getElementById('airdrop-conductor').value.trim() : '';
+
+    if (!amount) {
+        alert(state.currentLang === 'ko' ? '수량을 입력해 주세요.' : 'Please enter an amount.');
         return;
     }
-    
+    if (target === 'single' && !email) {
+        alert(state.currentLang === 'ko' ? '이메일을 입력해 주세요.' : 'Please enter an email.');
+        return;
+    }
+    if (target === 'all' && !conductor) {
+        alert(state.currentLang === 'ko' ? '진행자(컨덕터) 이메일을 입력해 주세요.' : 'Please enter the conductor email.');
+        return;
+    }
+
     try {
-        const res = await api.adminAirdropCoins(email, amount, desc);
-        alert((state.currentLang === 'ko' ? '성공적으로 완료되었습니다! 새 잔액: ' : 'Airdrop successful! New balance: ') + res.new_balance + ' Coins');
-        
+        const res = await api.adminAirdropCoins(email, amount, desc, target, conductor);
+        if (target === 'all') {
+            alert((state.currentLang === 'ko' ? '에어드랍 이벤트가 시작되었습니다! 인증 코드가 진행자에게 시스템 메시지로 전송되었습니다.\n\n진행자: ' : 'Airdrop event started! Auth code sent to the conductor via system message.\n\nConductor: ') + res.conductor_email + '\n' + (state.currentLang === 'ko' ? '인증 코드: ' : 'Auth Code: ') + res.auth_code + '\n' + (state.currentLang === 'ko' ? '10분 후 자동 종료됩니다. 이벤트 ID: ' : 'Auto-expires in 10 min. Event ID: ') + res.event_id);
+        } else {
+            alert((state.currentLang === 'ko' ? '성공적으로 완료되었습니다! 새 잔액: ' : 'Airdrop successful! New balance: ') + res.new_balance + ' Coins');
+        }
+
         // Refresh journal view
         showAdminList('coin_airdrop');
     } catch(e) {
@@ -1774,6 +2316,20 @@ window.executeAdminAirdrop = async function() {
             btn.textContent = state.currentLang === 'ko' ? '에어드랍 실행' : 'Airdrop Now';
         }
     }
+};
+
+window.toggleAirdropTarget = function() {
+    const all = document.getElementById('airdrop-target-all').checked;
+    const emailWrap = document.getElementById('airdrop-email-wrap');
+    const emailInput = document.getElementById('airdrop-email');
+    const conductorWrap = document.getElementById('airdrop-conductor-wrap');
+    const conductorInput = document.getElementById('airdrop-conductor');
+    const info = document.getElementById('airdrop-event-info');
+    if (emailWrap) emailWrap.style.display = all ? 'none' : '';
+    if (emailInput) emailInput.required = !all;
+    if (conductorWrap) conductorWrap.style.display = all ? '' : 'none';
+    if (conductorInput) conductorInput.required = all;
+    if (info) info.style.display = all ? '' : 'none';
 };
 
 window.showAdminAccountingReports = async function() {
@@ -2024,6 +2580,7 @@ window.showAdminAccountingReports = async function() {
         </div>`;
     }
 };
+
 
 window.openManualPayoutModal = function(userId) {
     const u = (window.adminUsersMap && window.adminUsersMap[userId]) || {};
@@ -2321,79 +2878,29 @@ window.toggleAdminGuide = function(id) {
 };
 
 window.triggerUserSearch = function() {
-    const searchInput = document.getElementById('user-search-input');
+    const searchInput = document.getElementById('user-search-input-users') || document.getElementById('user-search-input-top-tiers');
     const q = searchInput ? searchInput.value.toLowerCase().trim() : '';
     const showOnlyRequested = document.getElementById('wallet-request-filter') ? document.getElementById('wallet-request-filter').checked : false;
-    
-    // Get the content element - if it doesn't exist, the modal isn't open, so open it with search
-    const contentDiv = document.getElementById('admin-list-content');
-    if (!contentDiv) {
-        // Modal not open, open it with search
-        showAdminList('users', 1, q);
-        return;
-    }
-    
-    // Server-side search for queries >= 2 chars
-    if (q.length >= 2) {
-        clearTimeout(window._userSearchDebounce);
-        window._userSearchDebounce = setTimeout(async () => {
-            try {
-                const resp = await api.getAdminUsers(1, 50, q);
-                const data = Array.isArray(resp) ? resp : (resp.data || []);
-                const isKo = state.currentLang === 'ko';
-                let h = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.8rem;text-align:left;">';
-                h += '<tr style="border-bottom:1px solid var(--border-light);color:var(--text-secondary);"><th style="padding:8px;">User</th><th style="padding:8px;">Status</th><th style="padding:8px;">Cash</th><th style="padding:8px;">Accumulated</th><th style="padding:8px;text-align:right;">Actions</th></tr>';
-                data.forEach(u => {
-                    window.adminUsersMap = window.adminUsersMap || {};
-                    window.adminUsersMap[u.id] = u;
-                    if (showOnlyRequested && u.usdt_wallet_status !== 'REQUESTED') return;
-                    const uColor = u.status === 'deleted' ? 'var(--accent-red)' : 'var(--accent-green)';
-                    h += '<tr class="user-row" style="border-bottom:1px solid var(--border-light);' + (u.status === 'deleted' ? 'opacity:0.6;' : '') + '">';
-                    h += '<td style="padding:8px;"><div class="user-searchable-name" style="font-weight:600;">' + (u.full_name||'No Name') + ' <span style="font-weight:400;color:var(--accent-gold);font-size:0.75rem;">(@' + (u.username||'N/A') + ')</span></div><div class="user-searchable-details" style="font-size:0.7rem;color:var(--text-secondary)">' + u.email + ' | ID: ' + u.telox_id + (u.sponsor_info ? ' | Sponsor: ' + u.sponsor_info : '') + '</div>';
-                    if (u.usdt_wallet_status === 'REQUESTED') h += '<span style="font-size:0.6rem;background:rgba(239,68,68,0.15);color:var(--accent-red);padding:1px 4px;border-radius:4px;border:1px solid rgba(239,68,68,0.3);font-weight:bold;">USDT Wallet Requested</span>';
-                    h += '</td>';
-                    h += '<td style="padding:8px;"><span style="color:' + uColor + ';font-size:0.7rem;border:1px solid ' + uColor + ';padding:2px 4px;border-radius:4px;">' + u.status.toUpperCase() + '</span></td>';
-                    h += '<td style="padding:8px;">$' + fmt(u.cash_wallet) + '</td>';
-                    h += '<td style="padding:8px;">$' + fmt(u.accumulated_income||0) + '</td>';
-                    h += '<td style="padding:8px;text-align:right;white-space:nowrap;">';
-                    if (u.usdt_wallet_status === 'REQUESTED') h += '<button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;margin-right:4px;background:var(--accent-green);" onclick="approveUsdtWalletRequest(\'' + u.id + '\')">' + (isKo?'지갑 승인':'Approve Wallet') + '</button><button class="btn-outline" style="padding:4px 8px;font-size:0.7rem;margin-right:4px;border:1px solid var(--accent-red);color:var(--accent-red);background:rgba(239,68,68,0.05);" onclick="rejectUsdtWalletRequest(\'' + u.id + '\')">' + (isKo?'거절':'Reject') + '</button>';
-                    h += '<button class="btn-secondary" style="padding:4px 8px;font-size:0.7rem;margin-right:4px;border:1px solid rgba(255,183,77,0.3);background:rgba(255,183,77,0.05);color:#ffb74d;" onclick="openManualPayoutModal(\'' + u.id + '\')">' + (isKo?'출금':'Payout') + '</button>';
-                    h += '<button class="btn-outline" style="padding:4px 8px;font-size:0.7rem;" onclick="editAdminUser(\'' + u.id + '\')">Edit</button>';
-                    h += '</td></tr>';
-                });
-                h += '</table></div>';
-                const resultsDiv = document.getElementById('user-search-results');
-                if (resultsDiv) {
-                    resultsDiv.innerHTML = h;
-                } else {
-                    // Fallback: use content div if results wrapper missing
-                    const contentDiv = document.getElementById('admin-list-content');
-                    if (contentDiv) contentDiv.innerHTML = h;
-                }
-            } catch (e) {
-                console.error('Search error:', e);
-                const contentDiv = document.getElementById('admin-list-content');
-                if (contentDiv) {
-                    contentDiv.innerHTML = '<p style="color:var(--accent-red);text-align:center;padding:20px;">Error: ' + e.message + '</p>';
-                }
-            }
-        }, 300);
-        return;
-    }
-    // Client-side filter for short/empty queries
+    const MAX_SHOWN = 100;
+    const searching = q.length > 0 || showOnlyRequested;
     const rows = document.querySelectorAll('.user-row');
     rows.forEach(row => {
-        const nameEl = row.querySelector('.user-searchable-name');
-        const detailsEl = row.querySelector('.user-searchable-details');
-        if (!nameEl || !detailsEl) return;
-        const name = nameEl.textContent.toLowerCase();
-        const details = detailsEl.textContent.toLowerCase();
+        const idx = parseInt(row.getAttribute('data-user-idx') || '0', 10);
+        const name = row.querySelector('.user-searchable-name').textContent.toLowerCase();
+        const details = row.querySelector('.user-searchable-details').textContent.toLowerCase();
         const isRequested = row.innerHTML.includes('USDT Wallet Requested');
+        
         const matchesQuery = name.includes(q) || details.includes(q);
         const matchesFilter = !showOnlyRequested || isRequested;
-        row.style.display = (matchesQuery && matchesFilter) ? '' : 'none';
+        const withinCap = idx < MAX_SHOWN;
+        
+        if (matchesQuery && matchesFilter && (withinCap || searching)) {
+            row.style.display = '';
+        } else {
+            row.style.display = 'none';
+        }
     });
-};;
+};
 
 window.filterWalletRequestsOnly = function() {
     const filterCheckbox = document.getElementById('wallet-request-filter');
@@ -2662,25 +3169,231 @@ window.toggleFreezeMember = async function(userId, freeze) {
     } catch (err) { showToast(err.message); }
 };
 
+window.impersonateUser = async function (userId) {
+    const isKo = state.currentLang === 'ko';
+    const user = window.adminUsersMap ? window.adminUsersMap[userId] : null;
+    const name = user ? `${user.full_name || 'Member'} (${user.email})` : 'this member';
+    const m = document.getElementById('modal-container');
+    m.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target === this) closeModal()">
+            <div class="modal-content" style="max-width:440px; text-align:center;">
+                <h2 style="color:var(--accent-gold); font-size:1.25rem;">🔐 ${isKo ? '회원 계정 전환' : 'Member Impersonation'}</h2>
+                <p style="font-size:0.82rem; color:var(--text-secondary); line-height:1.6; margin:14px 0; text-align:left;">
+                    ${isKo
+                        ? `<strong>${name}</strong>님의 계정으로 전환합니다.<br><br>· <strong>지금 전환</strong>: 이 브라우저에서 즉시 해당 회원 화면으로 이동합니다.<br>· <strong>로그인 링크 복사</strong>: 다른 브라우저(새 탭/기기)에서 열면 그 회원으로 로그인된 링크가 복사됩니다.<br><br>관리자로 돌아가시려면 다시 로그인하세요.`
+                        : `Switch into <strong>${name}</strong>.<br><br>· <strong>Enter as member</strong>: immediately moves this browser into that member's account.<br>· <strong>Copy login link</strong>: copies a link that logs into that member's account when opened in another browser/tab.<br><br>Log back in to return as admin.`}
+                </p>
+                <div style="display:flex; flex-direction:column; gap:10px; margin-top:6px;">
+                    <button class="btn-primary" style="width:100%; padding:11px;" onclick="impersonateSwitchNow('${userId}')">👤 ${isKo ? '지금 전환' : 'Enter as this member'}</button>
+                    <button class="btn-secondary" style="width:100%; padding:11px; border:1px solid var(--accent-gold); background:rgba(212,175,55,0.06); color:var(--accent-gold); font-weight:700;" onclick="impersonateCopyLink('${userId}', this)">🔗 ${isKo ? '로그인 링크 복사' : 'Copy login link'}</button>
+                    <button class="btn-outline" style="width:100%; padding:8px;" onclick="closeModal()">${isKo ? '취소' : 'Cancel'}</button>
+                </div>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+        </div>`;
+    m.classList.remove('hidden');
+};
+
+window.impersonateSwitchNow = async function (userId) {
+    const isKo = state.currentLang === 'ko';
+    try {
+        const res = await apiCall('/api/admin/users/' + userId + '/impersonate', 'POST', {});
+        state.token = res.access_token;
+        localStorage.setItem('telox_token', res.access_token);
+        await window.fetchCurrentUser();
+        closeModal();
+        state.lastRenderedView = null;
+        navigateTo('dashboard');
+        UI.requestUpdate();
+        showToast(isKo
+            ? `✅ ${(res.member && res.member.full_name) || '회원'} 계정으로 전환되었습니다 (관리자 복귀: 다시 로그인)`
+            : `✅ Now operating as ${(res.member && res.member.full_name + ' (' + res.member.email + ')') || 'member'} (re-login to return)`, 'success');
+    } catch (e) {
+        showToast(e.message || (isKo ? '전환 실패' : 'Impersonation failed'), 'error');
+    }
+};
+
+window.impersonateCopyLink = async function (userId, btn) {
+    const isKo = state.currentLang === 'ko';
+    if (btn) { btn.disabled = true; btn.innerHTML = isKo ? '⏳ 생성 중...' : '⏳ Creating...'; }
+    try {
+        const res = await apiCall('/api/admin/users/' + userId + '/impersonate', 'POST', {});
+        if (!res.access_token) throw new Error(isKo ? '토큰을 받지 못했습니다.' : 'No token returned.');
+        const link = (window.location.origin || (window.location.protocol + '//' + window.location.host)) + '/?impersonate=' + encodeURIComponent(res.access_token);
+        try {
+            await navigator.clipboard.writeText(link);
+            closeModal();
+            showToast(isKo ? '✅ 로그인 링크가 복사되었습니다. 다른 브라우저에서 열어보세요.' : '✅ Login link copied. Open it in another browser.', 'success');
+        } catch (e) {
+            showImpersonateLinkModal(link);
+        }
+    } catch (e) {
+        showToast(e.message || (isKo ? '링크 생성 실패' : 'Failed to create link'), 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = isKo ? '🔗 로그인 링크 복사' : '🔗 Copy login link'; }
+    }
+};
+
+window.showImpersonateLinkModal = function (link) {
+    const isKo = state.currentLang === 'ko';
+    const m = document.getElementById('modal-container');
+    m.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target === this) closeModal()">
+            <div class="modal-content" style="max-width:460px; text-align:center;">
+                <h2 style="color:var(--accent-gold); font-size:1.2rem;">🔗 ${isKo ? '로그인 링크' : 'Login Link'}</h2>
+                <p style="font-size:0.8rem; color:var(--text-secondary); margin:12px 0;">${isKo ? '아래 링크를 복사해 다른 브라우저에서 열면 해당 회원으로 로그인됩니다.' : 'Copy the link below and open it in another browser to log in as that member.'}</p>
+                <div style="padding:10px; background:var(--bg-tertiary); border:1px solid var(--border-light); border-radius:8px; font-family:monospace; font-size:0.68rem; color:var(--accent-gold); word-break:break-all; text-align:left; max-height:140px; overflow-y:auto; margin-bottom:12px;">${link}</div>
+                <div style="display:flex; gap:10px;">
+                    <button class="btn-primary" style="flex:1; padding:10px;" onclick="copyText(\`${link}\`); closeModal(); showToast('${isKo ? '✅ 링크가 복사되었습니다.' : '✅ Link copied.'}', 'success');">📋 ${isKo ? '복사' : 'Copy'}</button>
+                    <button class="btn-outline" style="flex:1; padding:8px;" onclick="closeModal()">${isKo ? '닫기' : 'Close'}</button>
+                </div>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+        </div>`;
+    m.classList.remove('hidden');
+};
+
+window.addAdminSupplier = async function() {
+    const isKo = state.currentLang === 'ko';
+    const company = document.getElementById('sup-company').value.trim();
+    const pct = parseFloat(document.getElementById('sup-pct').value) || 25;
+    const product_ids = Array.from(document.querySelectorAll('.sup-prod-check:checked')).map(c => parseInt(c.value));
+    if (!company) { showToast(isKo ? '회사명을 입력하세요' : 'Company name is required'); return; }
+    try {
+        await apiCall('/api/admin/suppliers', 'POST', {company_name: company, allocation_pct: pct, product_ids});
+        showToast(isKo ? '공급사 생성됨' : 'Supplier created');
+        showAdminList('suppliers');
+    } catch (err) { showToast(err.message || String(err)); }
+};
+
+window.toggleAdminSupplier = async function(id, makeActive) {
+    const isKo = state.currentLang === 'ko';
+    try {
+        await apiCall('/api/admin/suppliers/' + id, 'PATCH', {is_active: !!makeActive});
+        showToast(isKo ? '공급사 상태 변경됨' : 'Supplier status updated');
+        showAdminList('suppliers');
+    } catch (err) { showToast(err.message || String(err)); }
+};
+
+window.genSupplierCode = async function(id) {
+    const isKo = state.currentLang === 'ko';
+    try {
+        const r = await apiCall('/api/admin/suppliers/' + id + '/code', 'POST');
+        const fullLink = window.location.origin + (r.secure_link || '');
+        const sub = document.createElement('div');
+        sub.id = 'supplier-code-modal';
+        sub.innerHTML = `
+            <div class="modal-backdrop" style="z-index:10000;">
+                <div class="modal-content" style="max-width:460px; padding:24px; position:relative; background:var(--bg-secondary); border:1px solid var(--border-light); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.5);">
+                    <button class="modal-close" style="position:absolute; top:10px; right:14px; font-size:1.3rem; color:var(--text-secondary); background:none; border:none; cursor:pointer;" onclick="document.getElementById('supplier-code-modal').remove()">&times;</button>
+                    <h3 style="color:var(--accent-gold); margin-bottom:6px; font-size:1.05rem;">${isKo ? '임시 인증 코드 발급됨' : 'Temporary Auth Code Generated'}</h3>
+                    <div style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:14px;">${isKo ? '아래 정보를 해당 공급사에게 보내세요. 코드는 15분간 유효합니다.' : 'Send this to the supplier. The code expires in 15 minutes.'}</div>
+                    <div style="padding:16px; background:var(--bg-primary); border:1px solid var(--border-light); border-radius:8px; margin-bottom:14px;">
+                        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:4px;">${isKo ? '인증 코드' : 'Auth Code'}</div>
+                        <div style="font-size:1.6rem; font-weight:800; letter-spacing:6px; color:var(--accent-green); font-family:monospace;">${r.temp_code}</div>
+                    </div>
+                    <div style="padding:14px; background:var(--bg-primary); border:1px solid var(--border-light); border-radius:8px; margin-bottom:16px; word-break:break-all;">
+                        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:4px;">${isKo ? '보안 링크' : 'Secure Link'}</div>
+                        <div style="font-size:0.75rem; color:var(--text-primary); font-family:monospace;">${fullLink}</div>
+                    </div>
+                    <div style="display:flex; gap:10px;">
+                        <button class="btn-primary" style="flex:1; padding:10px; background:var(--accent-gold); border:none; color:#000; font-weight:700; border-radius:6px; cursor:pointer;" onclick="copyText('${r.temp_code}')">${isKo ? '코드 복사' : 'Copy Code'}</button>
+                        <button class="btn-primary" style="flex:1; padding:10px; background:var(--accent-blue); border:none; color:white; font-weight:700; border-radius:6px; cursor:pointer;" onclick="copyText('${fullLink.replace(/'/g, "\\'")}')">${isKo ? '링크 복사' : 'Copy Link'}</button>
+                    </div>
+                </div>
+            </div>`;
+        document.body.appendChild(sub);
+        showToast(isKo ? '인증 코드가 생성되었습니다' : 'Auth code generated');
+    } catch (err) { showToast(err.message || String(err)); }
+};
+
+window.copySupplierLink = function(id, link) {
+    const isKo = state.currentLang === 'ko';
+    const full = window.location.origin + link;
+    navigator.clipboard.writeText(full).then(() => showToast(isKo ? '링크가 복사되었습니다' : 'Secure link copied')).catch(() => showToast(full));
+};
+
+window.editAdminSupplier = async function(id) {
+    const isKo = state.currentLang === 'ko';
+    try {
+        const data = await apiCall('/api/admin/suppliers');
+        const s = (data.suppliers || []).find(x => x.id === id);
+        const prods = data.products || [];
+        if (!s) return showToast('Supplier not found');
+        const checks = prods.map(p => `
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.75rem; color:var(--text-primary); cursor:pointer; margin-right:14px;">
+                <input type="checkbox" class="edit-prod-check" value="${p.id}" ${(s.product_ids || []).includes(p.id) ? 'checked' : ''} style="accent-color:var(--accent-gold);"> ${p.name_en || ('Product ' + p.id)}
+            </label>`).join('');
+        const sub = document.createElement('div');
+        sub.id = 'supplier-edit-modal';
+        sub.innerHTML = `
+            <div class="modal-backdrop" style="z-index:10000;">
+                <div class="modal-content" style="max-width:480px; padding:24px; position:relative; background:var(--bg-secondary); border:1px solid var(--border-light); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.5);">
+                    <button class="modal-close" style="position:absolute; top:10px; right:14px; font-size:1.3rem; color:var(--text-secondary); background:none; border:none; cursor:pointer;" onclick="document.getElementById('supplier-edit-modal').remove()">&times;</button>
+                    <h3 style="color:var(--accent-gold); margin-bottom:14px; font-size:1.05rem;">${isKo ? '공급사 편집' : 'Edit Supplier'}</h3>
+                    <label style="display:block; font-size:0.75rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? '회사명' : 'Company Name'}</label>
+                    <input type="text" id="edit-sup-company" value="${(s.company_name || '').replace(/"/g, '&quot;')}" style="width:100%; padding:9px 10px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-primary); color:white; font-size:0.8rem; outline:none; margin-bottom:12px;">
+                    <label style="display:block; font-size:0.75rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? '배분율 (%)' : 'Allocation %'}</label>
+                    <input type="number" id="edit-sup-pct" value="${s.allocation_pct}" style="width:100px; padding:9px 10px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-primary); color:white; font-size:0.8rem; outline:none; margin-bottom:12px;">
+                    <div style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:6px;">${isKo ? '제품' : 'Products'}</div>
+                    <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px;">${checks}</div>
+                    <button class="btn-primary" style="width:100%; padding:10px; background:var(--accent-gold); border:none; color:#000; font-weight:700; border-radius:6px; cursor:pointer;" onclick="saveAdminSupplier('${id}')">${isKo ? '저장' : 'Save'}</button>
+                </div>
+            </div>`;
+        document.body.appendChild(sub);
+    } catch (err) { showToast(err.message || String(err)); }
+};
+
+window.saveAdminSupplier = async function(id) {
+    const isKo = state.currentLang === 'ko';
+    const company = document.getElementById('edit-sup-company').value.trim();
+    const pct = parseFloat(document.getElementById('edit-sup-pct').value) || 25;
+    const product_ids = Array.from(document.querySelectorAll('.edit-prod-check:checked')).map(c => parseInt(c.value));
+    try {
+        await apiCall('/api/admin/suppliers/' + id, 'PATCH', {company_name: company, allocation_pct: pct, product_ids});
+        document.getElementById('supplier-edit-modal').remove();
+        showToast(isKo ? '저장됨' : 'Saved');
+        showAdminList('suppliers');
+    } catch (err) { showToast(err.message || String(err)); }
+};
+
 window.approveUsdtWalletRequest = async function(userId) {
     const isKo = state.currentLang === 'ko';
     const user = window.adminUsersMap ? window.adminUsersMap[userId] : null;
     const userDisplay = user ? `${user.full_name || 'Member'} (${user.email})` : 'this member';
     
     const m = document.getElementById('modal-container');
+    const depositInfo = (window._issuanceDepositMap && window._issuanceDepositMap[userId]) || null;
+    const depositReceived = !depositInfo || depositInfo.status === 'DEPOSIT_RECEIVED';
+    const issNetwork = (depositInfo && depositInfo.network) || 'TRC-20';
+    const issBep20 = issNetwork === 'BEP-20';
+    const issExplorerBase = issBep20 ? 'https://bscscan.com/tx/' : 'https://tronscan.org/#/transaction/';
     m.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target === this) closeModal()">
             <div class="modal-content" style="max-width:500px; padding:20px; border-radius:12px; background:var(--bg-secondary); border:1px solid var(--border-light); text-align:center; position:relative;">
                 <h2 style="color:var(--accent-gold); margin-bottom:15px; font-size:1.4rem;">🔒 ${isKo ? '지갑 발급 승인' : 'Issue USDT Wallet'}</h2>
+                <div style="margin-bottom:10px; display:flex; justify-content:center;">
+                    <span style="font-size:0.7rem; font-weight:700; padding:3px 10px; border-radius:10px; background:${issBep20 ? 'rgba(240,185,11,0.15)' : 'rgba(199,139,74,0.15)'}; color:${issBep20 ? '#F0B90B' : '#c78b4a'}; border:1px solid ${issBep20 ? 'rgba(240,185,11,0.4)' : 'rgba(199,139,74,0.4)'};">${issNetwork}</span>
+                </div>
                 <p style="font-size:0.9rem; color:var(--text-primary); margin-bottom:15px; line-height:1.5;">
-                    ${isKo ? `이 회원에게 새로운 USDT TRC20 지갑을 자동으로 발급하시겠습니까?` : `Are you sure you want to issue a new USDT TRC20 wallet for this member?`}
+                    ${isKo ? `이 회원에게 새로운 USDT ${issNetwork} 지갑을 자동으로 발급하시겠습니까?` : `Are you sure you want to issue a new USDT ${issNetwork} wallet for this member?`}
                 </p>
                 <div style="padding:12px; background:rgba(255,255,255,0.03); border-radius:8px; border:1px solid rgba(255,255,255,0.06); font-size:0.85rem; color:var(--text-secondary); margin-bottom:20px; text-align:left; line-height:1.4;">
                     <strong>${isKo ? '대상 회원' : 'Member'}:</strong> ${userDisplay}<br>
                     <strong>${isKo ? '발급 API 서버' : 'Issuing Server'}:</strong> Singapore Crypto Core Gateway
+                    ${depositInfo ? `
+                    <br><strong>${isKo ? '외부 결제 ($110)' : 'External Payment ($110)'}:</strong> <span style="color:${depositReceived ? 'var(--accent-green)' : 'var(--accent-gold)'}">${depositReceived ? '✅ Received (verified on-chain)' : '⏳ Not yet received'}</span>
+                    ${depositInfo.external_from ? `<br><strong>${isKo ? '보낸 주소' : 'From'}:</strong> <span style="font-family:monospace;">${depositInfo.external_from}</span>` : ''}
+                    ${depositInfo.deposit_tx_hash ? `<br><strong>TX:</strong> <span style="font-family:monospace;">${depositInfo.deposit_tx_hash}</span> <a href="${issExplorerBase}${depositInfo.deposit_tx_hash}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-blue); font-weight:600; text-decoration:none;">🔍 ${issBep20 ? 'BscScan 확인' : 'TronScan 확인'}</a>` : ''}` : ''}
+                    <br><strong>${isKo ? '발급 시' : 'On issuance'}:</strong> $100 ${isKo ? '→ 회원 현금 지갑 충전 (USDT는 회사 지갑에 보관)' : '→ credited to member Cash Wallet (USDT stays on corporate wallet)'}
+                    ${issBep20 ? `<br><strong>${isKo ? 'BNB 가스 설정 ($50)' : 'BNB Gas Setup ($50)'}:</strong> ${isKo ? '$50 현금 지갑에서 차감 → $45 상당 BNB를 새 지갑에 충전 (처리 수수료 $5)' : '$50 deducted from cash → $45 of BNB funded into the new wallet ($5 processing fee)'}` : ''}
                 </div>
+                ${!depositReceived ? `
+                <div style="padding:12px; background:rgba(255,183,77,0.08); border-radius:8px; border:1px solid rgba(255,183,77,0.3); font-size:0.8rem; color:var(--accent-gold); margin-bottom:20px; text-align:left; line-height:1.5;">
+                    ⚠️ ${isKo ? '아직 $110 입금이 확인되지 않았습니다. 발급을 진행하려면 먼저 회원이 회사 지갑으로 $110 USDT를 보내야 하며, 온체인에서 입금이 확인되어야 합니다.' : 'The $110 deposit has not been received yet. The member must first send $110 USDT to the corporate wallet, and the deposit must be verified on-chain before issuing.'}
+                </div>` : ''}
                 <div style="display:flex; gap:12px; justify-content:center;">
-                    <button id="btn-generate-confirm" class="btn-primary" style="flex:1; padding:10px; background:var(--accent-green); border:none; color:white; font-weight:700; border-radius:6px; cursor:pointer;">${isKo ? '승인 및 지갑 생성' : 'Approve & Issue'}</button>
+                    <button id="btn-generate-confirm" class="btn-primary" style="flex:1; padding:10px; background:var(--accent-green); border:none; color:white; font-weight:700; border-radius:6px; cursor:pointer; ${!depositReceived ? 'opacity:0.5;' : ''}" ${!depositReceived ? 'disabled' : ''}>${isKo ? '승인 및 지갑 생성' : 'Approve & Issue'}</button>
                     <button class="btn-secondary" style="flex:1; padding:10px; background:var(--bg-tertiary); color:white; border:1px solid var(--border-light); border-radius:6px; cursor:pointer;" onclick="closeModal()">${isKo ? '취소' : 'Cancel'}</button>
                 </div>
                 <button class="modal-close" onclick="closeModal()">&times;</button>
@@ -2702,12 +3415,20 @@ window.approveUsdtWalletRequest = async function(userId) {
         try {
             const result = await api.adminGenerateUsdtWallet(userId);
             const address = result.address;
+            const issuedNetwork = result.network || issNetwork;
             
             contentDiv.innerHTML = `
                 <h2 style="color:var(--accent-green); margin-bottom:15px; font-size:1.4rem;">✅ ${isKo ? '지갑 발급 완료' : 'Wallet Issued Successfully'}</h2>
                 <p style="font-size:0.9rem; color:var(--text-primary); margin-bottom:15px; line-height:1.5;">
-                    ${isKo ? '싱가포르 서버에서 새로운 TRC20 지갑 주소가 성공적으로 발급되었습니다!' : 'A new TRC20 wallet address has been generated successfully from the Singapore server!'}
+                    ${isKo ? `싱가포르 서버에서 새로운 ${issuedNetwork} 지갑 주소가 성공적으로 발급되었습니다!` : `A new ${issuedNetwork} wallet address has been generated successfully from the Singapore server!`}
                 </p>
+                ${result.bnb_setup ? (result.bnb_setup.success ? `
+                <div style="padding:12px; background:rgba(240,185,11,0.08); border-radius:8px; border:1px solid rgba(240,185,11,0.25); font-size:0.8rem; color:var(--text-secondary); margin-bottom:20px; text-align:left; line-height:1.5;">
+                    ⚡ ${isKo ? 'BNB 가스 설정 완료' : 'BNB Gas Setup Complete'}: <strong>${(result.bnb_setup.bnb_amount || 0).toFixed(6)} BNB</strong> (≈$${(result.bnb_setup.bnb_usd_value || 45).toFixed(2)}) ${isKo ? '가 새 지갑에 충전되었고 $50가 회원 현금 지갑에서 차감되었습니다' : 'funded into the new wallet; $50.00 deducted from the member\'s Cash Wallet'}.
+                </div>` : `
+                <div style="padding:12px; background:rgba(239,68,68,0.08); border-radius:8px; border:1px solid rgba(239,68,68,0.25); font-size:0.8rem; color:var(--accent-red); margin-bottom:20px; text-align:left; line-height:1.5;">
+                    ⚠️ ${isKo ? 'BNB 가스 설정 실패' : 'BNB Gas Setup Failed'}: ${(result.bnb_setup.error || '')}
+                </div>`) : ''}
                 <div style="padding:15px; background:rgba(34,197,94,0.08); border-radius:8px; border:1px solid rgba(34,197,94,0.2); font-size:0.85rem; color:white; margin-bottom:20px; text-align:left; font-family:monospace; word-break:break-all; line-height:1.4; display:flex; align-items:center; gap:10px;">
                     <div style="flex:1;">
                         <div style="font-weight:700; color:var(--accent-green); font-size:0.75rem; text-transform:uppercase; margin-bottom:6px; font-family:'Inter', sans-serif;">Generated USDT Address</div>
@@ -2859,6 +3580,9 @@ window.reviewEmailRequest = function(requestId, status) {
     m.classList.remove('hidden');
     document.getElementById('review-email-form').onsubmit = async (e) => {
         e.preventDefault();
+        const submitBtn = document.getElementById('review-email-form').querySelector('button[type="submit"]');
+        if (submitBtn.disabled) return;
+        submitBtn.disabled = true;
         const notes = document.getElementById('review-email-notes').value.trim();
         try {
             await api.adminReviewEmailRequest(requestId, status, notes);
@@ -2869,7 +3593,9 @@ window.reviewEmailRequest = function(requestId, status) {
                 await window.refreshAdminDashboard();
             }
         } catch (err) {
+            submitBtn.disabled = false;
             showToast(err.message, 'error');
+            showAdminList('email_requests');
         }
     };
 };
@@ -2937,6 +3663,158 @@ window.changeEmailAccountStatus = function(accountId, newStatus) {
             }
         };
     };
+
+function cleanUsdtDesc(d) {
+    if (!d) return d;
+    let s = String(d)
+        .replace(/\bT[1-9A-HJ-NP-Za-km-z]{33}\b/g, '')
+        .replace(/\b0x[a-fA-F0-9]{40}\b/g, '')
+        .replace(/\s+to\s*$/i, '')
+        .replace(/\s+from\s*$/i, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    return s;
+}
+
+window.filterUsdtTx = function(f) {
+    window._usdtTxFilter = f;
+    renderUsdtTxRows(f);
+};
+
+window.filterUsdtTxNet = function(n) {
+    window._usdtTxNetFilter = n;
+    document.querySelectorAll('.usdt-tx-net-tab').forEach(b => {
+        const active = b.dataset.net === n;
+        b.style.background = active ? 'var(--accent-gold)' : 'var(--bg-tertiary)';
+        b.style.color = active ? 'black' : 'var(--text-secondary)';
+        b.style.fontWeight = active ? '800' : '600';
+    });
+    renderUsdtTxRows(window._usdtTxFilter || 'all');
+};
+
+window.renderUsdtTxRows = function(filter) {
+    const isKo = state.currentLang === 'ko';
+    const tbody = document.getElementById('usdt-tx-tbody');
+    if (!tbody) return;
+    document.querySelectorAll('.usdt-tx-tab').forEach(b => {
+        const active = b.dataset.filter === filter;
+        b.style.background = active ? 'var(--accent-gold)' : 'var(--bg-tertiary)';
+        b.style.color = active ? 'black' : 'var(--text-secondary)';
+        b.style.fontWeight = active ? '800' : '600';
+    });
+    const data = (window._usdtTxData || []).filter(t => filter === 'all' || t.tx_type === filter);
+    const netF = window._usdtTxNetFilter || 'net-all';
+    const data2 = netF === 'net-all' ? data : data.filter(t => {
+        const txNet = t.network || 'TRC-20';
+        return netF === 'net-trc20' ? txNet === 'TRC-20' : txNet === 'BEP-20';
+    });
+    if (data2.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" style="padding:20px; text-align:center; color:var(--text-secondary);">${isKo ? '거래 내역이 없습니다.' : 'No transactions history found.'}</td></tr>`;
+        return;
+    }
+    const feeByHash = {};
+    (window._usdtTxData || []).forEach(t => {
+        if ((t.tx_type === 'withdrawal' || t.tx_type === 'payout') && t.fee > 0 && t.tx_hash && t.tx_hash !== 'manual') {
+            feeByHash[t.tx_hash] = t.fee;
+        }
+    });
+    const linkedFeeLabel = isKo ? '연결 출금 수수료' : 'linked w/d fee';
+    tbody.innerHTML = data2.map(tx => {
+        const statusColor = tx.status === 'completed' ? 'var(--accent-green)' : (tx.status === 'failed' ? 'var(--accent-red)' : 'var(--accent-gold)');
+        const txNet = tx.network || 'TRC-20';
+        const txBep20 = txNet === 'BEP-20';
+        const extIncoming = tx.tx_type === 'external_transfer' && (tx.description || '').toLowerCase().includes('incoming');
+        const corpOut = tx.tx_type === 'external_transfer' && !extIncoming;
+        const linkedFee = (corpOut && tx.tx_hash && tx.tx_hash in feeByHash) ? feeByHash[tx.tx_hash] : null;
+        const isIncoming = tx.tx_type === 'deposit'
+            || tx.tx_type === 'wallet_issuance_fee'
+            || tx.tx_type === 'internal_receive'
+            || tx.tx_type === 'purchase'
+            || extIncoming;
+        const txLabelMap = {
+            'payout':              isKo ? '회원 지갑 지급' : 'Payout to Member',
+            'withdrawal':          isKo ? '외부 출금' : 'Withdraw to External',
+            'deposit':             isKo ? '회원 입금' : 'Member Deposit',
+            'internal_payout':     isKo ? '내부 송금' : 'Internal Send',
+            'internal_receive':    isKo ? '내부 수신' : 'Internal Receive',
+            'purchase':            isKo ? '구매 정산' : 'Purchase',
+            'wallet_issuance_fee': isKo ? '지갑 발급' : 'Wallet Issuance',
+            'external_transfer':   extIncoming
+                ? (isKo ? '회사 수신 (외부→회사)' : 'Corp Incoming (Ext→Corp)')
+                : (isKo ? '회사 송금 (회사→외부)' : 'Corp Outgoing (Corp→Ext)'),
+        };
+        const typeLabel = txLabelMap[tx.tx_type] || tx.tx_type;
+        const typeHintMap = {
+            'payout':     isKo ? '회사 지갑 → 회원 등록 지갑 (TeloX 보관, 체인 내 이체)' : 'Corporate → member registered custodial wallet (in-chain, stays in custody)',
+            'withdrawal': isKo ? '회원 지갑 → 외부 지갑 (보관 이탈, 외부 송금)' : 'Member wallet → external outside wallet (leaves custody)',
+            'external_transfer': extIncoming
+                ? (isKo ? '외부 지갑 → 회사 지갑 (입금)' : 'External wallet → Corporate wallet (incoming)')
+                : (isKo ? '회사 지갑 → 외부 지갑 (송금)' : 'Corporate wallet → External wallet (outgoing)'),
+            'deposit': isKo ? '회원이 회사 지갑으로 입금' : 'Member deposit to corporate wallet',
+            'internal_payout': isKo ? '회사 → 회원 (내부 이체)' : 'Corporate → member (internal transfer)',
+            'internal_receive': isKo ? '회원 → 회사 (내부 이체)' : 'Member → corporate (internal transfer)',
+            'purchase': isKo ? '주문 구매 대금 정산' : 'Order purchase settlement',
+        };
+        const typeHint = typeHintMap[tx.tx_type] || '';
+        const typeColor = isIncoming ? 'var(--accent-green)' : 'var(--accent-red)';
+        const sign = isIncoming ? '+' : '-';
+        const explorerTxUrl = (txBep20 ? 'https://bscscan.com/tx/' : 'https://tronscan.org/#/transaction/') + (tx.tx_hash || '');
+        const netBadge = `<span style="font-size:0.58rem; font-weight:700; padding:1px 6px; border-radius:8px; margin-left:4px; background:${txBep20 ? 'rgba(240,185,11,0.15)' : 'rgba(199,139,74,0.15)'}; color:${txBep20 ? '#F0B90B' : '#c78b4a'}; border:1px solid ${txBep20 ? 'rgba(240,185,11,0.4)' : 'rgba(199,139,74,0.4)'};">${txNet}</span>`;
+        const hashDisplay = tx.tx_hash ? `
+            <div style="display:flex; align-items:center; gap:4px; font-family:monospace; font-size:0.65rem;">
+                <span>${tx.tx_hash.slice(0, 10)}...${tx.tx_hash.slice(-10)}</span>
+                <button class="icon-btn" style="padding:1px 4px; font-size:0.5rem;" onclick="copyText('${tx.tx_hash}')">📋</button>
+                <a href="${explorerTxUrl}" target="_blank" rel="noopener noreferrer" style="font-size:0.58rem; color:var(--accent-blue); text-decoration:none; font-weight:600; white-space:nowrap;">🔍 ${txBep20 ? 'BscScan' : 'TronScan'}</a>
+            </div>
+        ` : '-';
+        const cpList = Array.isArray(tx.counterparty) ? tx.counterparty : (tx.counterparty ? [tx.counterparty] : []);
+        const cp = cpList[0] || null;
+        const walletTypeLabel = cp ? (cp.wallet_type === 'registered_bep20' ? (isKo ? '등록 BEP-20 지갑' : 'Registered BEP-20')
+            : cp.wallet_type === 'custodial_bep20' ? (isKo ? 'BEP-20 관리 지갑' : 'Custodial BEP-20')
+            : cp.wallet_type === 'registered' ? (isKo ? '등록 외부 지갑' : 'Registered wallet')
+            : (isKo ? 'TRC-20 관리 지갑' : 'Custodial TRC-20')) : '';
+        const counterpartyLine = cp ? `
+            <div style="font-size:0.6rem; color:var(--text-secondary); margin-top:2px;" title="${cpList.map(c => (c.full_name || '') + ' ' + (c.email || '') + ' (' + (c.telox_id || '') + ')').join(' | ')}">
+                ${isIncoming ? (isKo ? '보낸 사람' : 'Sender') : (isKo ? '받는 사람' : 'Receiver')}:
+                <span style="font-weight:600; color:var(--text-primary);">${cp.full_name || cp.email || '?'}</span>
+                <span style="color:var(--text-secondary);">${cp.email ? '(' + cp.email + ')' : ''}</span>
+                <span style="margin-left:4px; font-size:0.55rem; color:var(--accent-gold);">${walletTypeLabel}</span>
+                ${cpList.length > 1 ? `<span style="color:var(--text-secondary); margin-left:4px;">${isKo ? '+' + (cpList.length - 1) + '개 계정' : '+' + (cpList.length - 1) + ' owner'}</span>` : ''}
+            </div>` : '';
+        const addrDisplay = (isIncoming ? (tx.from_address || tx.to_address || '') : (tx.to_address || ''))
+            ? `<div style="font-size:0.6rem; color:var(--text-secondary); margin-top:2px;">${isIncoming ? (isKo ? '보낸 주소' : 'From') : (isKo ? '받는 주소' : 'To')}: ${isIncoming ? (tx.from_address || tx.to_address) : tx.to_address}</div>` : '';
+        const gasId = `gas-${tx.id}`;
+        const gasTrigger = isIncoming
+            ? `<span style="font-size:0.6rem; color:var(--text-secondary);">${isKo ? '송금자 부담' : 'Sender paid'}</span>`
+            : (tx.tx_hash && tx.tx_hash !== 'manual' && tx.tx_hash !== 'pending_trx' && tx.tx_hash !== 'manual_override' ? `
+                <div id="${gasId}">
+                    <button class="btn-outline" style="padding:2px 6px; font-size:0.55rem; border:1px solid rgba(255,183,77,0.3); background:rgba(255,183,77,0.05); color:var(--accent-gold);" onclick="inspectOnChainFee('${tx.tx_hash}', '${gasId}')">
+                        🔍 ${isKo ? '가스 확인' : 'Check Gas'}
+                    </button>
+                </div>
+            ` : '<span style="font-size:0.65rem; color:var(--text-secondary);">N/A</span>');
+        return `<tr style="border-bottom: 1px solid var(--border-light);">
+            <td style="padding:8px; font-size:0.65rem; color:var(--text-secondary); white-space:nowrap;">${tx.created_at ? new Date(tx.created_at).toLocaleString() : ''}</td>
+            <td style="padding:8px;">
+                <div style="font-weight:600;font-size:0.8rem;">${tx.full_name || 'N/A'}</div>
+                <div style="font-size:0.65rem;color:var(--text-secondary)">${tx.user_email || ''}</div>
+            </td>
+            <td style="padding:8px;"><span style="font-size:0.65rem;font-weight:bold;color:${typeColor};text-transform:uppercase;" title="${typeHint}">${typeLabel}</span>${netBadge}</td>
+            <td style="padding:8px; min-width:160px;">
+                ${hashDisplay}
+                ${addrDisplay}
+                ${counterpartyLine}
+            </td>
+            <td style="padding:8px; font-size:0.7rem; color:var(--text-secondary); max-width:250px; overflow:hidden; text-overflow:ellipsis;" title="${cleanUsdtDesc(tx.description || '')}">${cleanUsdtDesc(tx.description || '')}</td>
+            <td style="padding:8px; color:${typeColor}; font-weight:600;">${sign}${tx.amount.toFixed(2)} USDT</td>
+            <td style="padding:8px; font-weight:500; font-size:0.75rem; color:var(--text-secondary);">${linkedFee !== null
+                    ? `<span style="color:var(--accent-gold);">${linkedFee.toFixed(2)} USDT</span> <span style="font-size:0.55rem; color:var(--text-secondary);">(${linkedFeeLabel})</span>`
+                    : (tx.fee > 0 ? tx.fee.toFixed(2) + ' USDT' : '-')}</td>
+            <td style="padding:8px;">${gasTrigger}</td>
+            <td style="padding:8px;"><span style="color:${statusColor}; font-size:0.7rem; font-weight:700; text-transform:uppercase;">${tx.status}</span></td>
+        </tr>`;
+    }).join('');
+};
 
 window.adminSweepAll = async function() {
     const isKo = state.currentLang === 'ko';

@@ -299,13 +299,16 @@ button { cursor: pointer; border: none; background: none; font-family: inherit; 
 .modal-backdrop {
   position: fixed; top: 0; left: 0; right: 0; bottom: 0;
   background: rgba(0, 0, 0, 0.8);
-  display: flex; align-items: center; justify-content: center;
-  z-index: 200; padding: 20px;
+  display: flex; align-items: flex-start; justify-content: center;
+  z-index: 200; padding: 20px; overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .modal-content {
   background: var(--bg-secondary); border: 1px solid var(--border-light);
   border-radius: var(--border-radius-lg); padding: 30px;
   width: 100%; max-width: 400px; position: relative;
+  margin: auto; max-height: 92vh;
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
 }
 .modal-content h2 { text-align: center; margin-bottom: 24px; }
 .modal-content form { display: flex; flex-direction: column; gap: 12px; }

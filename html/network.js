@@ -352,7 +352,7 @@ window.NetworkVisualizer = {
 
             // In Member Tab: upline/root nodes show name + rank ONLY (no financial data)
             if (!this.isAdmin && isUpline) {
-                tip.innerHTML = `<div style="font-weight:bold; color:var(--accent-gold);">${n.name || n.email.split('@')[0]}</div><div style="color:#aaa; font-size:0.7rem;">${isKo ? '직급' : 'Rank'}: ${n.rank || 'General'}</div><div style="margin-top:5px; color:#666; font-size:0.65rem; font-style:italic;">${isKo ? '상위 라인 (재무 정보 비공개)' : 'Upline (financial info private)'}</div>`;
+                tip.innerHTML = `<div style="font-weight:bold; color:var(--accent-gold);">${n.username || n.name || n.email.split('@')[0]}</div><div style="color:#aaa; font-size:0.65rem; word-break:break-all;">${n.email || ''}</div><div style="color:#aaa; font-size:0.7rem;">${isKo ? '직급' : 'Rank'}: ${n.rank || 'General'}</div><div style="margin-top:5px; color:#666; font-size:0.65rem; font-style:italic;">${isKo ? '상위 라인 (재무 정보 비공개)' : 'Upline (financial info private)'}</div>`;
                 return;
             }
 
@@ -369,7 +369,7 @@ window.NetworkVisualizer = {
 
             const sponsorLine = (n.sponsorEmail && n.sponsorEmail !== 'admin@teloxlife.com') ? `<div style="margin-top:5px; color:#888; font-size:0.7rem;"><div>${isKo ? '스폰서' : 'Sponsor'}: ${n.sponsorEmail}</div></div>` : '';
 
-            tip.innerHTML = `<div style="font-weight:bold; color:var(--accent-gold);">${n.name || n.email.split('@')[0]}</div>${this.isAdmin ? `<div style="color:#aaa; font-size:0.7rem;">ID: ${n.telox_id}</div>` : ''}<div style="margin-top:5px; border-top:1px solid #333; padding-top:5px;"><div>${isKo ? '구매금액' : 'Purchases'}: $${fmt(n.sales, 0)}</div><div>${isKo ? '수익' : 'Income'}: $${fmt(n.income || 0, 0)}</div><div style="margin-top:5px; padding-top:5px; border-top:1px dashed #444;"><div style="color:var(--accent-green); font-size:0.8rem;">${isKo ? '왼쪽 총합' : 'Left Total'}: $${fmt(leftVol, 0)} (${leftCount}${isKo ? '명' : ' members'})</div><div style="color:var(--accent-gold); font-size:0.8rem;">${isKo ? '오른쪽 총합' : 'Right Total'}: $${fmt(rightVol, 0)} (${rightCount}${isKo ? '명' : ' members'})</div></div>${sponsorLine}</div>`;
+            tip.innerHTML = `<div style="font-weight:bold; color:var(--accent-gold);">${n.username || n.name || n.email.split('@')[0]}</div><div style="color:#aaa; font-size:0.65rem; word-break:break-all;">${n.email || ''}</div>${this.isAdmin ? `<div style="color:#aaa; font-size:0.7rem;">ID: ${n.telox_id}</div>` : ''}<div style="margin-top:5px; border-top:1px solid #333; padding-top:5px;"><div>${isKo ? '구매금액' : 'Purchases'}: $${fmt(n.sales, 0)}</div><div>${isKo ? '수익' : 'Income'}: $${fmt(n.income || 0, 0)}</div><div style="margin-top:5px; padding-top:5px; border-top:1px dashed #444;"><div style="color:var(--accent-green); font-size:0.8rem;">${isKo ? '왼쪽 총합' : 'Left Total'}: $${fmt(leftVol, 0)} (${leftCount}${isKo ? '명' : ' members'})</div><div style="color:var(--accent-gold); font-size:0.8rem;">${isKo ? '오른쪽 총합' : 'Right Total'}: $${fmt(rightVol, 0)} (${rightCount}${isKo ? '명' : ' members'})</div></div>${sponsorLine}</div>`;
         } else if (this.hoverNode && this.hoverNode.isPlaceholder && !this.isAdmin) {
             tip.classList.remove('hidden');
             tip.style.left = (screenX + 12) + 'px';
@@ -550,9 +550,16 @@ window.NetworkVisualizer = {
 
                 this.ctx.fillStyle = isMe ? '#000' : '#fff';
                 this.ctx.textAlign = 'center';
+                // Both username and email are unique. Show username inside circle (short), email below.
+                const username = (n.username && n.username.trim()) ? n.username : (n.name || n.email.split('@')[0]);
+                const emailLocal = n.email ? n.email.split('@')[0] : '';
                 this.ctx.font = 'bold 10px Inter, sans-serif';
-                const name = (n.name || n.email.split('@')[0]).substring(0, 8);
-                this.ctx.fillText(name, n.x, n.y + 4);
+                this.ctx.fillText(username.substring(0, 8), n.x, n.y + 4);
+                // Show email below the circle (truncated to fit)
+                this.ctx.fillStyle = isMe ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.55)';
+                this.ctx.font = '8px Inter, sans-serif';
+                const emailDisplay = emailLocal.length > 14 ? emailLocal.substring(0, 14) + '...' : emailLocal;
+                this.ctx.fillText(emailDisplay, n.x, n.y + 38);
             }
         });
         this.ctx.restore();

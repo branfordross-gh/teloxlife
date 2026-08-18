@@ -10,6 +10,19 @@ window.renderDashboard = async (c) => {
         const isKo = state.currentLang === 'ko';
         const todayDate = new Date().toLocaleDateString(isKo ? 'ko-KR' : 'en-US', { month: 'short', day: 'numeric' });
 
+        // Fetch pending airdrop events
+        let pendingAirdrops = [];
+        try {
+            pendingAirdrops = await api.getPendingAirdropEvents();
+// Start countdown timers for airdrop events
+        if (pendingAirdrops && pendingAirdrops.length > 0) {
+            startAirdropCountdowns(pendingAirdrops);
+        }
+
+    } catch (e) {
+            console.warn('Pending airdrops not available:', e);
+        }
+
         const sales = u.current_cycle_sales || 0;
         let mult = 0.64;
         if (sales >= 3000) {
@@ -95,6 +108,28 @@ window.renderDashboard = async (c) => {
         }
 
         c.innerHTML = `<div class="view-title"> ${t('welcomeBack')} ${name}!</div>
+            ${(pendingAirdrops && pendingAirdrops.length > 0) ? `
+            <div class="card" style="margin-bottom:16px; border:2px solid rgba(255,165,0,0.4); background:linear-gradient(135deg,rgba(255,165,0,0.1),rgba(255,165,0,0.02)); box-shadow:0 0 20px rgba(255,165,0,0.1);">
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px; padding:0 4px;">
+                    <span style="font-size:1.3rem; animation:pulse 1.5s infinite;">🪙</span>
+                    <div style="font-size:0.95rem; font-weight:800; color:var(--accent-gold);">${isKo ? 'Telox 코인 에어드랍 이벤트 진행 중!' : 'TeloX Coin Airdrop Event Active!'}</div>
+                </div>
+                ${pendingAirdrops.map(e => `
+                <div style="background:rgba(0,0,0,0.2); border-radius:10px; padding:14px; margin-bottom:8px; border:1px solid rgba(255,165,0,0.3);">
+                    <div style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:6px;">${e.description || (isKo ? 'Telox 코인 에어드랍 이벤트' : 'TeloX Coin Airdrop Event')}</div>
+                    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+                        <div style="font-size:0.7rem; color:var(--accent-gold); font-weight:700;">💎 ${e.amount_per_member} ${isKo ? '코인' : 'Coins'}</div>
+                        <div style="font-size:0.65rem; color:var(--text-secondary);">⏱️ <span id="airdrop-countdown-dash-${e.event_id}" style="font-weight:700; color:var(--accent-red);">${e.seconds_remaining}s</span> ${isKo ? '남음' : 'left'}</div>
+                    </div>
+                    <button onclick="claimAirdropEventDash('${e.event_id}', ${e.requires_code ? 'true' : 'false'})" style="width:100%; padding:12px; background:linear-gradient(90deg,var(--accent-gold),#ffaa00); color:#000; border:none; border-radius:8px; font-weight:800; font-size:0.85rem; cursor:pointer; box-shadow:0 4px 15px rgba(255,165,0,0.3);">
+                        ${isKo ? '🪙 Telox 코인 받기' : '🪙 Get TeloX Coins'}
+                    </button>
+                </div>
+                `).join('')}
+            </div>
+            <style>
+                @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+            </style>` : ''}
             <div class="balance-grid">
                 <div class="balance-card card-glow" onclick="navigateTo('wallet')" style="cursor:pointer">
                     <div class="balance-label">💵 ${t('cashWallet')}</div>
@@ -259,3 +294,85 @@ window.getRankProgress = (u) => {
         <div class="progress-bar"><div class="progress-fill" style="width: ${pct}%"></div></div>
     </div>`;
 };
+
+// Airdrop countdown timer
+window.startAirdropCountdowns = function(airdrops) {
+    if (!airdrops || airdrops.length === 0) return;
+    const update = () => {
+        airdrops.forEach(e => {
+            const rem = Math.max(0, e.seconds_remaining);
+            const el = document.getElementById(`airdrop-countdown-dash-${e.event_id}`);
+            if (el) {
+                const m = Math.floor(rem / 60);
+                const s = rem % 60;
+                el.textContent = `${m}:${s.toString().padStart(2, '0')}`;
+            }
+        });
+    };
+    update();
+    if (!window._airdropCountdownInterval) {
+        window._airdropCountdownInterval = setInterval(update, 1000);
+    }
+};
+
+// Claim airdrop from dashboard
+window.claimAirdropEventDash = async function(eventId, requiresCode) {
+    if (requiresCode) {
+        await promptAirdropCode(eventId);
+        return;
+    }
+    try {
+        const res = await api.claimAirdropEvent(eventId);
+        if (res && res.message) {
+            alert((state.currentLang === 'ko' ? '수령 완료! +' : 'Claimed! +') + (res.amount || 0) + ' Coins');
+            const dashEl = document.getElementById('view-dashboard') || document.querySelector('.view-content');
+            if (dashEl) renderDashboard(dashEl);
+        }
+    } catch (e) {
+        alert('Error: ' + e.message);
+    }
+};
+
+window.promptAirdropCode = function(eventId) {
+    const isKo = state.currentLang === 'ko';
+    const m = document.getElementById('modal-container');
+    m.classList.remove('hidden');
+    m.innerHTML = `<div class="modal-backdrop"><div class="modal-content" style="max-width:400px; padding:20px; background:var(--bg-secondary); border:1px solid var(--border-light); border-radius:12px;">
+        <h2 style="font-size:1.1rem; font-weight:800; margin-bottom:10px; color:var(--accent-gold); display:flex; align-items:center; gap:8px;">
+            🪙 ${isKo ? '에어드랍 인증 코드 입력' : 'Enter Airdrop Auth Code'}
+        </h2>
+        <div style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:15px; line-height:1.5;">
+            ${isKo ? '진행자(컨덕터)로부터 받은 인증 코드를 입력하세요.' : 'Enter the auth code you received from the conductor.'}
+        </div>
+        <input type="text" id="airdrop-code-input" maxlength="10" placeholder="••••••" style="width:100%; padding:12px; background:var(--bg-tertiary); border:1px solid rgba(255,255,255,0.1); border-radius:8px; color:white; font-size:1.1rem; text-align:center; letter-spacing:4px; text-transform:uppercase; box-sizing:border-box; margin-bottom:15px;">
+        <button id="airdrop-code-submit" class="btn-primary" onclick="submitAirdropCode('${eventId}')" style="width:100%; padding:12px; background:var(--accent-gold); color:black; border:none; border-radius:8px; font-weight:800; cursor:pointer;">
+            ${isKo ? '코인 수령하기' : 'Claim Coins'}
+        </button>
+        <button class="btn-outline" onclick="closeModal()" style="width:100%; margin-top:8px; padding:10px; border:none; color:var(--text-secondary); background:none; cursor:pointer;">${isKo ? '취소' : 'Cancel'}</button>
+    </div></div>`;
+    const inp = document.getElementById('airdrop-code-input');
+    if (inp) { inp.focus(); inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') submitAirdropCode('${eventId}'); }); }
+};
+
+window.submitAirdropCode = async function(eventId) {
+    const code = document.getElementById('airdrop-code-input').value.trim();
+    if (!code) { alert(state.currentLang === 'ko' ? '인증 코드를 입력해 주세요.' : 'Please enter the auth code.'); return; }
+    const btn = document.getElementById('airdrop-code-submit');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await api.claimAirdropEvent(eventId, code);
+        closeModal();
+        if (res && res.message) {
+            alert((state.currentLang === 'ko' ? '수령 완료! +' : 'Claimed! +') + (res.amount || 0) + ' Coins');
+            const dashEl = document.getElementById('view-dashboard') || document.querySelector('.view-content');
+            if (dashEl) renderDashboard(dashEl);
+        }
+    } catch (e) {
+        alert('Error: ' + e.message);
+        const btn2 = document.getElementById('airdrop-code-submit');
+        if (btn2) btn2.disabled = false;
+    }
+};
+
+// Export for admin.js
+window.claimAirdropEvent = window.claimAirdropEventDash;

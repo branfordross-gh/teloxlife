@@ -49,3 +49,24 @@ def get_withdrawal_flat_fee_for_address(to_address: str) -> Decimal:
     else:
         return Decimal("5.00")
 ```
+
+---
+
+## ✅ Final Implemented Model (supersedes Options 1 & 2 above)
+
+**2-step routing + flat fees.** Every external withdrawal routes `corporate wallet → member's custodial wallet → external destination` (never direct from the corporate wallet). Fees are 100% flat and predictable:
+
+| Fee | Amount |
+|---|---|
+| Withdrawal fee (first) | **$5.00 USDT** |
+| Withdrawal fee (subsequent) | **$3.00 USDT** |
+| Gas fee (per TRC-20 withdrawal) | **$7.00 USDT** |
+| Gas fee (per BEP-20 withdrawal) | **$1.50 USDT** |
+| Minimum withdrawal | **$100.00 USDT** |
+
+**Gas handling (operational, not charged separately):**
+- When the member's custodial wallet lacks native gas, the corporate wallet funds it — **45 TRX** (TRC-20) / **0.001 BNB** (BEP-20) — so the step-2 hop can broadcast. These flat gas fees cover that outflow.
+- A flat gas fee (rather than a variable % based on live gas price) is intentional: users are encouraged to batch larger amounts into a single transaction.
+- The gas fee is deducted from the member's `crypto_wallet` first, falling back to `cash_wallet`.
+
+**About Option 1's "new vs existing" logic:** the OLD `get_withdrawal_flat_fee_for_address()` model (new wallet = $5, existing = $3) is **no longer used**. The implemented `get_external_withdrawal_fee()` in `/var/www/teloxlife/api/usdt_wallet.py` uses member history instead: first-ever external withdrawal = $5, all subsequent = $3. The $5 / $10 TRX-burn energy floors from the older docs are also obsolete.

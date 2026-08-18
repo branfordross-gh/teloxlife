@@ -114,12 +114,6 @@ function showPaymentSourceModal(total, cashBal, usdtBal, feeRates) {
                 ${t('orderTotal')}: <strong style="color:var(--accent-gold);">$${fmt(total)}</strong>
             </p>
             
-            <!-- USDT Recommendation Banner -->
-            <div style="background:linear-gradient(135deg, rgba(0,200,83,0.08), rgba(0,200,83,0.02)); border:1px solid rgba(0,200,83,0.2); border-radius:10px; padding:10px 14px; margin-bottom:18px; font-size:0.82rem; color:var(--accent-green);">
-                ${t('recommendUsdt')}
-            </div>
-
-            <!-- Source 1: USDT Wallet (Best Rate) -->
             <div style="border:1px solid var(--border-light); border-radius:10px; padding:14px; margin-bottom:12px; background:rgba(0,200,83,0.03);">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                     <span style="font-weight:700; font-size:0.95rem;">💎 ${t('usdtWallet')}</span>

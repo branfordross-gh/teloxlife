@@ -93,10 +93,10 @@ window.renderWallet = async (c) => {
         }
 
         // Card 5: Total Paid Out (finalized payouts)
-        dividendCardsHtml += `<div class="balance-card" onclick="scrollToPayoutRequests()" style="cursor:pointer; border:1px solid rgba(255,152,0,0.3); background:linear-gradient(135deg, rgba(255,152,0,0.08) 0%, rgba(0,0,0,0) 100%); transition:transform 0.2s, box-shadow 0.2s;" onmouseenter="this.style.transform='translateY(-2px)';this.style.boxShadow='0 8px 25px rgba(255,152,0,0.15)'" onmouseleave="this.style.transform='';this.style.boxShadow=''">
+        dividendCardsHtml += `<div class="balance-card" id="paidout-card" onclick="togglePayoutRequests()" style="cursor:pointer; border:1px solid rgba(255,152,0,0.3); background:linear-gradient(135deg, rgba(255,152,0,0.08) 0%, rgba(0,0,0,0) 100%); transition:transform 0.2s, box-shadow 0.2s;" onmouseenter="this.style.transform='translateY(-2px)';this.style.boxShadow='0 8px 25px rgba(255,152,0,0.15)'" onmouseleave="this.style.transform='';this.style.boxShadow=''">
             <div class="balance-label" style="font-size:0.65rem; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-secondary);">💸 ${isKo ? '총 출금 완료액' : 'Total Paid Out'}</div>
             <div class="balance-value" style="color:#ff9800; font-size:1.3rem; font-weight:800;">$${fmt(u.total_paid_out || 0)}</div>
-            <div style="font-size:0.6rem; color:var(--text-secondary); margin-top:4px;">▼ ${isKo ? '출금 신청 내역 보기' : 'Tap to view details'}</div>
+            <div style="font-size:0.6rem; color:var(--text-secondary); margin-top:4px; display:flex; align-items:center; justify-content:center; gap:4px;"><span id="payout-toggle-arrow">▼</span> ${isKo ? '출금 신청 내역 보기' : 'Tap to view details'}</div>
         </div>`;
 
         dividendCardsHtml += '</div>';
@@ -137,37 +137,8 @@ window.renderWallet = async (c) => {
                 '</div>' +
             '</div>' +
             promoBannerHtml +
-            
-            // Deposit Address Card
-            '<div class="card" style="margin-top:20px; border:1px solid rgba(59,130,246,0.3); background:linear-gradient(135deg, rgba(59,130,246,0.05) 0%, rgba(0,0,0,0) 100%);">' +
-                '<div style="display:flex; align-items:center; gap:8px; margin-bottom:12px;">' +
-                    '<span style="font-size:1.15rem;">📥</span>' +
-                    '<div class="section-title" style="margin:0;">' + (isKo ? 'TeloX 회사 입금 주소 (수동 승인/충전용)' : 'TeloX Company Deposit Address (Manual Funding)') + '</div>' +
-                '</div>' +
-                '<div style="display:flex; gap:10px; align-items:center; background:rgba(255,255,255,0.03); padding:10px 12px; border-radius:8px; border:1px solid var(--border-light);">' +
-                    '<code style="font-family: monospace; font-size:0.82rem; color:var(--accent-gold); word-break:break-all; flex:1; user-select:all;">TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu</code>' +
-                    '<button class="icon-btn" style="padding:6px 10px; font-size:0.75rem; display:flex; align-items:center; gap:4px; background:var(--bg-tertiary); border:1px solid var(--border-light); border-radius:6px; cursor:pointer;" onclick="copyDepositAddress()">' +
-                        '📋 <span id="copy-btn-text">' + (isKo ? '복사' : 'Copy') + '</span>' +
-                    '</button>' +
-                '</div>' +
-                '<div style="font-size:0.68rem; color:var(--text-secondary); margin-top:8px;">' + (isKo ? '* 참고: 이 주소는 TeloX 본사 수동 입금 주소입니다. 송금 후 관리자에게 영수증을 제출해야 Cash Wallet에 반영됩니다.' : '* Note: This is the central company address. If you send USDT here, you must notify the Admin for manual Cash Wallet credit.') + '</div>' +
-            '</div>' +
 
-            (() => {
-                const hasOnchain = state.user.usdt_deposit_address && (state.user.usdt_wallet_status === 'APPROVED' || state.user.usdt_wallet_status === 'approved');
-                const labelTitle = hasOnchain ? t('payoutAvailable') : (isKo ? '현금 출금 가능액' : 'Cash Available');
-                const labelDesc = hasOnchain 
-                    ? (isKo ? '출금 가능액 (수수료 8% 공제 후: 관리비 5% + 센터비 3%)' : 'Available for payout after 8% fees (5% Admin + 3% Center)')
-                    : (isKo ? '출금 가능액 (수수료 10% 공제 후: 관리 및 환전비 7% + 센터비 3%)' : 'Available for payout after 10% fees (7% Admin/Exchange + 3% Center)');
-                return '<div class="card" style="margin-top:20px;">' +
-                    '<div class="section-title">' + labelTitle + '</div>' +
-                    '<div style="font-size:2rem; font-weight:800; color:var(--accent-gold); margin:10px 0;">$' + fmt(available) + '</div>' +
-                    '<div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:15px;">' + labelDesc + '</div>' +
-                    '<button class="btn-primary" style="width:100%; padding:15px;" ' + (available < 100 ? 'disabled' : '') + ' onclick="requestPayout(' + available + ')">' + t('requestPayout') + '</button>' +
-                    (available < 100 ? '<div style="color:var(--accent-red); font-size:0.7rem; margin-top:8px; text-align:center;">* Minimum $100 required for payout</div>' : '') +
-                '</div>';
-            })() +
-            '<div id="payout-requests-container" style="margin-bottom:20px;"></div>'
+            '<div id="payout-requests-container" style="display:none; margin-bottom:20px;"></div>'
  
             // Transaction filter tabs
             '<div class="card">' +
@@ -424,71 +395,152 @@ window.showMissingWalletAddressModal = function(amount) {
     m.classList.remove('hidden');
 };
 
-window.requestWalletAllocation = async function(amount) {
+window.requestWalletAllocation = async function(amount, useDepositMethod) {
     const isKo = state.currentLang === 'ko';
     try {
-        await apiCall('/api/profile/request-wallet-address', 'POST');
-        showToast(isKo ? '지갑 발급 요청이 성공적으로 접수되었습니다!' : 'Wallet address request submitted successfully!');
-        if (state.user) {
+        const resp = await apiCall('/api/profile/request-wallet-address', 'POST', {});
+        if (resp && resp.usdt_wallet_status === 'REQUESTED') {
             state.user.usdt_wallet_status = 'REQUESTED';
+            window.showWalletIssuancePaymentModal(resp.corporate_wallet_address || null, resp.external_from_address || '');
+            return;
         }
-        window.showWalletRequestPendingModal();
+        showToast(isKo ? '지갑이 자동으로 발급되었습니다!' : 'Wallet has been automatically issued!');
+        if (state.user) {
+            state.user.usdt_deposit_address = resp.deposit_address;
+            state.user.usdt_wallet_address = resp.deposit_address;
+            state.user.usdt_wallet_status = resp.usdt_wallet_status || 'APPROVED';
+            state.user.usdt_derivation_index = resp.derivation_index;
+        }
+        window.renderProfile();
     } catch (e) {
-        showToast(e.message);
+        const msg = e.message || '';
+        if (msg.indexOf('external') !== -1) {
+            window.showWalletIssuancePaymentModal();
+        } else {
+            showToast(msg);
+        }
     }
 };
 
-window.requestPayout = function(available) {
+window.showDepositOptionModal = function(amount) {
+    const isKo = state.currentLang === 'ko';
+    const m = document.getElementById('modal-container');
+    m.innerHTML = '<div class="modal-backdrop" onclick="if(event.target===this) closeModal()"><div class="modal-content" style="max-width:420px;"><h2 style="display:flex;align-items:center;gap:8px;">💳 ' + (isKo ? 'USDT 지갑 발급 방법 선택' : 'Choose Wallet Issuance Method') + '</h2><p style="font-size:0.85rem;color:var(--text-secondary);margin:15px 0;line-height:1.5;">' + (isKo ? '현재 잔액이 \$100 미만이므로 지갑이 자동 발급되지 않습니다. 아래 옵션 중 하나를 선택하세요.' : 'Your balance is under \$100, so your wallet cannot be issued automatically. Choose an option below.') + '</p><div style="margin-bottom:15px;"><div style="background:rgba(255,215,0,0.06);border:1px solid rgba(255,215,0,0.2);border-radius:10px;padding:15px;margin-bottom:10px;cursor:pointer;" onclick="closeModal();requestWalletAllocation(\' + amount + \', true)"><div style="font-weight:700;font-size:0.9rem;color:var(--accent-gold);margin-bottom:4px;">💰 ' + (isKo ? '\$110 외부 입금 후 지갑 발급' : 'Deposit \$110 External & Get Wallet') + '</div><div style="font-size:0.75rem;color:var(--text-secondary);">' + (isKo ? '외부 지갑에서 회사 지갑으로 \$110 USDT를 보내면 관리자가 확인 후 지갑을 발급합니다. (\$100 잔액 충전 + \$10 발급 수수료)' : 'Send \$110 USDT from your external wallet to the corporate wallet; admin verifies and issues your wallet. (\$100 wallet credit + \$10 setup fee)') + '</div></div><div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:15px;cursor:pointer;" onclick="closeModal()"><div style="font-weight:700;font-size:0.9rem;margin-bottom:4px;">🔗 ' + (isKo ? '외부 지갑 직접 등록' : 'Register External Wallet') + '</div><div style="font-size:0.75rem;color:var(--text-secondary);">' + (isKo ? '본인 소유의 외부 TRC-20 지갑 주소를 직접 등록하여 사용할 수 있습니다.' : 'Use your own external TRC-20 wallet by registering it directly.') + '</div></div></div><button class="modal-close" onclick="closeModal()">&times;</button></div></div>';
+    m.classList.remove('hidden');
+};
+
+window.showDepositInstructions = function(result) {
+    const isKo = state.currentLang === 'ko';
+    const m = document.getElementById('modal-container');
+    m.innerHTML = '<div class="modal-backdrop" onclick="if(event.target===this) closeModal()"><div class="modal-content" style="max-width:420px;"><h2 style="display:flex;align-items:center;gap:8px;">📋 ' + (isKo ? '입금 안내' : 'Deposit Instructions') + '</h2><div style="background:rgba(255,215,0,0.06);border:1px solid rgba(255,215,0,0.2);border-radius:12px;padding:18px;margin:15px 0;"><div style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:6px;">' + (isKo ? '입금할 주소 (TRC-20)' : 'Send USDT to (TRC-20)') + '</div><div style="font-family:monospace;font-size:0.8rem;word-break:break-all;background:var(--bg-tertiary);padding:12px;border-radius:8px;margin-bottom:10px;color:var(--accent-gold);font-weight:700;letter-spacing:0.5px;">' + result.corporate_wallet + '</div><button class="btn-outline" style="width:100%;padding:8px;font-size:0.75rem;" onclick="navigator.clipboard.writeText(\'\' + result.corporate_wallet + \'\'\);showToast(\'\' + (isKo ? \'복사되었습니다\' : \'Copied\') + \'\'\)">📋 ' + (isKo ? '주소 복사' : 'Copy Address') + '</button></div><div style="background:rgba(76,175,80,0.06);border:1px solid rgba(76,175,80,0.2);border-radius:10px;padding:15px;margin-bottom:15px;"><div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span style="font-size:0.75rem;color:var(--text-secondary);">' + (isKo ? '입금 금액' : 'Amount') + '</span><span style="font-weight:800;font-size:1rem;color:var(--accent-green);">\$110 USDT</span></div><div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span style="font-size:0.75rem;color:var(--text-secondary);">' + (isKo ? '네트워크' : 'Network') + '</span><span style="font-weight:600;font-size:0.85rem;">TRC-20</span></div><div style="display:flex;justify-content:space-between;"><span style="font-size:0.75rem;color:var(--text-secondary);">' + (isKo ? '내 지갑 주소' : 'Your Wallet') + '</span><span style="font-weight:600;font-size:0.7rem;font-family:monospace;">' + result.deposit_address + '</span></div></div><div style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:15px;line-height:1.5;">' + (isKo ? '⚠️ 입금 확인 후 관리자가 지갑을 활성화합니다. 영업시간 내 1-2시간 소요될 수 있습니다.' : '⚠️ After deposit, an admin will verify and activate your wallet (1-2 hours during business hours).') + '</div><div style="display:flex;gap:8px;"><button class="btn-primary" style="flex:1;padding:12px;" onclick="closeModal();showToast(\'\' + (isKo ? \'입금 완료 후 관리자 확인을 기다려주세요.\' : \'Deposit received. Waiting for admin confirmation.\') + \'\'\)">✅ ' + (isKo ? '입금 완료' : 'Deposit Done') + '</button><button class="modal-close" onclick="closeModal()">&times;</button></div></div></div>';
+    m.classList.remove('hidden');
+
+    // Update user state
+    if (state.user) {
+        state.user.usdt_deposit_address = result.deposit_address;
+        state.user.usdt_wallet_address = result.deposit_address;
+        state.user.usdt_wallet_status = 'PENDING_DEPOSIT';
+        state.user.usdt_derivation_index = result.derivation_index;
+    }
+    window.renderProfile();
+};
+
+
+window.updatePayoutPreview = function(pct) {
+    const amt = parseFloat(document.getElementById('payout-amount').value) || 0;
+    const gross = (amt / (1 - pct / 100)).toFixed(2);
+    const fee = (gross - amt).toFixed(2);
+    const gEl = document.getElementById('preview-gross');
+    const fEl = document.getElementById('preview-fee');
+    const nEl = document.getElementById('preview-net');
+    if (gEl) gEl.textContent = '$' + gross;
+    if (fEl) fEl.textContent = '-$' + fee;
+    if (nEl) nEl.textContent = '$' + amt.toFixed(2);
+};
+
+window.requestPayout = async function(available) {
     const isKo = state.currentLang === 'ko';
     const cleanAvailable = Math.max(0, Math.floor(available * 100) / 100);
     
-    const hasOnchainWallet = state.user.usdt_deposit_address && (state.user.usdt_wallet_status === 'APPROVED' || state.user.usdt_wallet_status === 'approved');
-    
-    if (hasOnchainWallet) {
-        if (!state.user.usdt_wallet_address || !state.user.usdt_wallet_address.trim()) {
-            if (state.user.usdt_wallet_status === 'REQUESTED') {
-                window.showWalletRequestPendingModal();
-            } else {
-                window.showMissingWalletAddressModal(cleanAvailable);
-            }
-            return;
-        }
+    // Ensure we have the latest user data with wallet info
+    if (!state.user || !state.user.usdt_wallet_address) {
+        await fetchCurrentUser();
+    }
+    // If member has approved on-chain wallet but no payout address, auto-use deposit address
+    const hasOnchain = state.user && state.user.usdt_deposit_address && (state.user.usdt_wallet_status === 'APPROVED' || state.user.usdt_wallet_status === 'approved' || state.user.usdt_wallet_status === 'PENDING_DEPOSIT');
+    if (hasOnchain && (!state.user.usdt_wallet_address || !state.user.usdt_wallet_address.trim())) {
+        state.user.usdt_wallet_address = state.user.usdt_deposit_address;
+    }
+    const hasWallet = state.user && state.user.usdt_wallet_address && state.user.usdt_wallet_address.trim();
+
+    if (!hasWallet) {
+        const m = document.getElementById('modal-container');
+        m.innerHTML = `<div class="modal-backdrop" onclick="if(event.target === this) closeModal()">
+            <div class="modal-content" style="max-width:420px;">
+                <h2 style="color:var(--accent-gold);">${isKo ? '출금 신청' : 'Request Payout'}</h2>
+                <div style="background:rgba(255,183,77,0.08); border:1px solid rgba(255,183,77,0.3); border-radius:8px; padding:16px; margin:20px 0; text-align:center;">
+                    <div style="font-size:1.2rem; margin-bottom:10px;">✋</div>
+                    <div style="font-size:0.9rem; font-weight:600; color:var(--text-primary); margin-bottom:8px;">${isKo ? 'USDT 지갑 주소가 필요합니다' : 'USDT Wallet Address Required'}</div>
+                    <div style="font-size:0.75rem; color:var(--text-secondary); line-height:1.5; margin-bottom:15px;">
+                        ${isKo
+                            ? '출금을 신청하려면 먼저 USDT TRC-20 지갑 주소를 등록해야 합니다. 지갑 주소를 등록하면 8% 수수료로 자동 USDT 출금이 즉시 처리됩니다.'
+                            : 'You need to register a USDT TRC-20 wallet address first. Once registered, your payout will be processed automatically with an 8% fee — no admin approval needed.'}
+                    </div>
+                    <button class="btn-primary" style="width:100%; padding:12px;" onclick="closeModal(); showMissingWalletAddressModal(${cleanAvailable})">
+                        🚀 ${isKo ? '지갑 주소 등록하기' : 'Register Wallet Address'}
+                    </button>
+                </div>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+        </div>`;
+        m.classList.remove('hidden');
+        return;
     }
 
     const m = document.getElementById('modal-container');
-    
-    let noticeHtml = '';
-    if (hasOnchainWallet) {
-        noticeHtml = `
-            <div style="background:rgba(59,130,246,0.08); border:1px solid rgba(59,130,246,0.3); border-radius:8px; padding:12px; font-size:0.75rem; text-align:left; line-height:1.5; margin-bottom:15px; color:var(--text-secondary);">
-                ℹ️ ${isKo 
-                    ? `귀하는 TeloX 온체인 지갑을 발급받으셨습니다. 출금 신청 시 등록된 외부 지갑 주소(<span style="color:var(--accent-gold); font-family:monospace;">${state.user.usdt_wallet_address}</span>)로 <strong>USDT(TRC-20)</strong>가 자동 송금됩니다. 총 수수료는 <strong>8%</strong>(관리비 5% + 센터비 3%)가 차감됩니다.` 
-                    : `You have an issued TeloX on-chain wallet. Your payout will be sent automatically as <strong>USDT (TRC-20)</strong> to your registered address (<span style="color:var(--accent-gold); font-family:monospace;">${state.user.usdt_wallet_address}</span>). A total fee of <strong>8%</strong> (5% Admin + 3% Center) is deducted.`}
-            </div>`;
-    } else {
-        noticeHtml = `
-            <div style="background:rgba(255,183,77,0.08); border:1px solid rgba(255,183,77,0.3); border-radius:8px; padding:12px; font-size:0.75rem; text-align:left; line-height:1.5; margin-bottom:15px; color:var(--text-secondary);">
-                ⚠️ ${isKo 
-                    ? `귀하는 TeloX 온체인 지갑이 발급되지 않은 상태입니다. 출금 신청 시 <strong>실제 현금(USD $)</strong>으로 관리자가 수동 지급하며, <strong>총 10%의 수수료</strong>(기본 8% + 현금 환전 및 송금 수수료 2% 추가)가 차감됩니다.<br><br>💡 <strong>수수료를 8%로 낮추려면:</strong> 출금 취소 후 지갑 관리 메뉴에서 <strong>'TeloX 전용 온체인 지갑 발급 요청'</strong>을 진행하시기 바랍니다.` 
-                    : `You do not have a TeloX issued on-chain wallet. Your payout will be processed as <strong>Real Cash (USD $)</strong> manually by the Admin. A total fee of <strong>10%</strong> (8% base + 2% cash exchange fee) is deducted.<br><br>💡 <strong>To reduce fees to 8%:</strong> Cancel this and click <strong>'Request TeloX System Wallet'</strong> in the wallet settings.`}
-            </div>`;
-    }
+    const pct = 8;
+    const gross = (cleanAvailable / (1 - pct / 100)).toFixed(2);
+    const fee = (gross - cleanAvailable).toFixed(2);
 
     m.innerHTML = `<div class="modal-backdrop" onclick="if(event.target === this) closeModal()">
-        <div class="modal-content" style="max-width:420px;">
-            <h2 style="color:var(--accent-gold);">${isKo ? '출금 신청' : 'Request Payout'}</h2>
-            
-            ${noticeHtml}
-            
-            <div style="margin:20px 0; text-align:center;">
-                <div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:5px;">${hasOnchainWallet ? (isKo ? 'USDT 출금 가능 금액' : 'USDT Available') : (isKo ? '현금 출금 가능 금액' : 'Cash Available')}</div>
+        <div class="modal-content" style="max-width:440px;">
+            <h2 style="color:var(--accent-gold); margin-bottom:4px;">${isKo ? '출금 신청' : 'Request Payout'}</h2>
+
+            <div style="background:rgba(59,130,246,0.08); border:1px solid rgba(59,130,246,0.3); border-radius:8px; padding:12px; font-size:0.75rem; text-align:left; line-height:1.5; margin-bottom:15px; color:var(--text-secondary);">
+                ℹ️ ${isKo
+                    ? `출금 신청 시 등록된 지갑(<span style="color:var(--accent-gold); font-family:monospace;">${state.user.usdt_wallet_address}</span>)으로 <strong>USDT(TRC-20)</strong>가 자동 송금됩니다.`
+                    : `Your payout will be sent as <strong>USDT (TRC-20)</strong> to your registered wallet (<span style="color:var(--accent-gold); font-family:monospace;">${state.user.usdt_wallet_address}</span>).`}
+            </div>
+
+            <div style="margin:15px 0; text-align:center;">
+                <div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:5px;">${isKo ? '출금 가능 금액' : 'Available Balance'}</div>
                 <div style="font-size:1.5rem; font-weight:800; color:var(--accent-gold);">$${fmt(cleanAvailable)}</div>
             </div>
-            <div style="margin-bottom:20px;">
-                <label style="display:block; font-size:0.8rem; color:var(--text-secondary); margin-bottom:8px; text-align:left;">${isKo ? '신청 금액' : 'Request Amount'}</label>
-                <input type="number" id="payout-amount" value="${cleanAvailable}" step="0.01" min="0.01" style="width:100%; font-size:1.2rem; padding:12px; border-radius:8px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white;">
+            <div style="margin-bottom:15px;">
+                <label style="display:block; font-size:0.8rem; color:var(--text-secondary); margin-bottom:6px; text-align:left;">${isKo ? '신청 금액' : 'Request Amount'}</label>
+                <input type="number" id="payout-amount" value="${cleanAvailable}" step="0.01" min="0.01" oninput="updatePayoutPreview(${pct})" style="width:100%; font-size:1.2rem; padding:12px; border-radius:8px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white;">
             </div>
-            <button class="btn-primary" style="width:100%; padding:15px;" onclick="submitPayoutRequest()">${isKo ? '신청하기' : 'Submit Request'}</button>
+            <div style="background:var(--bg-tertiary); border-radius:8px; padding:12px; margin-bottom:15px; font-size:0.75rem; line-height:1.6;">
+                <table style="width:100%; border-collapse:collapse;">
+                    <tr><td style="color:var(--text-secondary); padding:4px 0;">${isKo ? '요청 금액' : 'Request Amount'}</td><td style="text-align:right; color:var(--text-primary);" id="preview-gross">$${gross}</td></tr>
+                    <tr><td style="color:var(--text-secondary); padding:4px 0;">${isKo ? '수수료' : 'Fee'} (${pct}%)</td><td style="text-align:right; color:var(--accent-red);" id="preview-fee">-$${fee}</td></tr>
+                    <tr><td style="color:var(--text-secondary); padding:4px 0;">${isKo ? '예상 처리 시간' : 'Processing Time'}</td><td style="text-align:right; color:var(--accent-green); font-weight:600;">${isKo ? '즉시 (자동 출금)' : 'Instant (auto-payout)'}</td></tr>
+                    <tr><td style="color:var(--text-secondary); padding:4px 0; border-top:1px solid var(--border-light); padding-top:8px;">${isKo ? '최종 수령액' : 'Net You Receive'}</td><td style="text-align:right; color:var(--accent-gold); font-weight:700; font-size:1rem; border-top:1px solid var(--border-light); padding-top:8px;" id="preview-net">$${fmt(cleanAvailable)}</td></tr>
+                </table>
+            </div>
+            <div style="font-size:0.7rem; color:var(--text-secondary); text-align:left; margin-bottom:12px; line-height:1.4;">
+                📋 ${isKo
+                    ? '출금 내역은 알림 센터에서 확인할 수 있습니다. 회사 USDT 잔액이 부족한 경우 자동으로 대기 상태가 되며, 잔액 충전 후 자동 처리됩니다.'
+                    : 'Payout status will be available in your Notification Center. If company USDT balance is low, your request will queue and auto-process when funds are available.'}
+            </div>
+            <label style="display:flex; align-items:flex-start; gap:8px; margin-bottom:15px; cursor:pointer; font-size:0.75rem; color:var(--text-secondary); text-align:left; line-height:1.4;">
+                <input type="checkbox" id="payout-agree" onchange="document.getElementById('payout-submit-btn').disabled = !this.checked;" style="margin-top:2px; width:16px; height:16px; accent-color:var(--accent-gold);">
+                <span>${isKo
+                    ? `위 내용을 확인하였으며, 8% 수수료 및 즉시 USDT 자동 출금 조건에 동의합니다.`
+                    : `I confirm and agree to the 8% fee and instant auto-USDT payout terms.`}
+                </span>
+            </label>
+            <button id="payout-submit-btn" class="btn-primary" style="width:100%; padding:15px;" disabled onclick="submitPayoutRequest()">${isKo ? '신청하기' : 'Submit Request'}</button>
             <button class="modal-close" onclick="closeModal()">&times;</button>
         </div>
     </div>`;
@@ -506,6 +558,10 @@ window.isValidTRC20Address = function(address) {
 
 window.submitPayoutRequest = async function() {
     const isKo = state.currentLang === 'ko';
+    const agree = document.getElementById('payout-agree');
+    if (!agree || !agree.checked) {
+        return showToast(isKo ? '약관에 동의해주세요.' : 'Please agree to the terms.');
+    }
     let amount = parseFloat(document.getElementById('payout-amount').value);
     if (isNaN(amount) || amount <= 0) return showToast(isKo ? '올바른 금액을 입력하세요.' : 'Please enter a valid amount');
     
@@ -515,7 +571,8 @@ window.submitPayoutRequest = async function() {
         return showToast(isKo ? '최소 출금 요청 금액은 $100입니다.' : 'Minimum payout request is $100');
     }
     
-    if (!state.user.usdt_wallet_address || !state.user.usdt_wallet_address.trim()) {
+    const hasOnchainWallet = state.user.usdt_deposit_address && (state.user.usdt_wallet_status === 'APPROVED' || state.user.usdt_wallet_status === 'approved' || state.user.usdt_wallet_status === 'PENDING_DEPOSIT');
+    if (hasOnchainWallet && (!state.user.usdt_wallet_address || !state.user.usdt_wallet_address.trim())) {
         if (state.user.usdt_wallet_status === 'REQUESTED') {
             window.showWalletRequestPendingModal();
         } else {
@@ -819,6 +876,18 @@ window.copyDepositAddress = function() {
         console.error('Failed to copy: ', err);
         showToast('Failed to copy address');
     });
+};
+
+window.togglePayoutRequests = function() {
+    const el = document.getElementById('payout-requests-container');
+    const arrow = document.getElementById('payout-toggle-arrow');
+    if (!el) return;
+    const show = el.style.display === 'none';
+    el.style.display = show ? 'block' : 'none';
+    if (arrow) arrow.textContent = show ? '▲' : '▼';
+    if (show) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
 };
 
 window.scrollToPayoutRequests = function() {

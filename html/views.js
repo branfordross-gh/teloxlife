@@ -92,7 +92,7 @@ window.updateAuthUI = () => {
             updateNotifBadge();
             if (cb) cb.style.display = 'flex';
             if (langSel) langSel.style.display = 'flex';
-            if (navA && isAdmin(state.user)) navA.style.display = 'flex';
+            if (navA) navA.style.display = isAdmin(state.user) ? 'flex' : 'none';
             if (navW) navW.style.display = (state.emailAccount && state.emailAccount.status === 'ACTIVE') ? 'flex' : 'none';
             if (tbBtn) tbBtn.style.display = (state.currentLang === 'ko' ? 'block' : 'none');
         } else {

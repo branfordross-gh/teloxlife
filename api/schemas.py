@@ -48,6 +48,11 @@ class MemberResponse(MemberBase):
     accumulated_income: float
     usdt_wallet_address: Optional[str] = None
     usdt_wallet_status: Optional[str] = None
+    usdt_wallet_network: Optional[str] = None
+    usdt_bep20_wallet_address: Optional[str] = None
+    usdt_bep20_deposit_address: Optional[str] = None
+    usdt_bep20_derivation_index: Optional[int] = None
+    usdt_bep20_wallet_status: Optional[str] = None
     telox_coins: float
     accumulated_points: float
     left_leg_volume: float
@@ -174,6 +179,10 @@ class MemberUpdate(BaseModel):
     state: Optional[str] = None
     zip_code: Optional[str] = None
     usdt_wallet_address: Optional[str] = None
+    usdt_wallet_network: Optional[str] = None
+    usdt_bep20_wallet_address: Optional[str] = None
+    usdt_bep20_deposit_address: Optional[str] = None
+    usdt_bep20_derivation_index: Optional[int] = None
     trc20_address: Optional[str] = None
     erc20_address: Optional[str] = None
     bep20_address: Optional[str] = None
@@ -230,6 +239,9 @@ class EmailRequestResponse(BaseModel):
     created_at: datetime
     reviewed_at: Optional[datetime] = None
     reviewed_by: Optional[UUID] = None
+    member_name: Optional[str] = None
+    member_telox_id: Optional[str] = None
+    member_email: Optional[str] = None
     class Config:
         from_attributes = True
 
@@ -247,6 +259,9 @@ class EmailAccountResponse(BaseModel):
     created_at: datetime
     approved_at: Optional[datetime] = None
     approved_by: Optional[UUID] = None
+    member_name: Optional[str] = None
+    member_telox_id: Optional[str] = None
+    member_email: Optional[str] = None
     class Config:
         from_attributes = True
 

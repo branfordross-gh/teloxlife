@@ -10,7 +10,7 @@ window.showUsdtWalletGuide = function() {
             <div style="padding:30px 28px 20px; border-bottom:1px solid rgba(255,255,255,0.06); text-align:center; background:linear-gradient(135deg, rgba(59,130,246,0.08) 0%, rgba(0,0,0,0) 60%);">
                 <div style="font-size:2.2rem; margin-bottom:6px;">💳</div>
                 <div style="font-size:1.35rem; font-weight:800; letter-spacing:-0.5px; color:white;">${isKo ? 'TeloX USDT 지갑 이용 가이드' : 'TeloX USDT Wallet Guide'}</div>
-                <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:4px;">${isKo ? 'USDT(TRC-20)를 쉽고 안전하게 이용하는 방법' : 'How to use USDT (TRC-20) easily and safely'}</div>
+                <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:4px;">${isKo ? 'USDT(TRC-20 & BEP-20)를 쉽고 안전하게 이용하는 방법' : 'How to use USDT (TRC-20 & BEP-20) easily and safely'}</div>
             </div>
 
             <div style="padding:24px 28px 28px; font-size:0.85rem; line-height:1.7; color:var(--text-primary);">
@@ -93,15 +93,15 @@ window.showUsdtWalletGuide = function() {
                             : 'You can send USDT to your personal wallet or another exchange.'}
                         </p>
                         <ol style="margin:0 0 6px; padding-left:18px;">
-                            <li style="margin-bottom:4px;">${isKo ? '"USDT 출금" 섹션에서 보낼 금액을 입력하세요.' : 'Enter the amount in the "USDT Withdraw" section.'}</li>
-                            <li style="margin-bottom:4px;">${isKo ? '받는 사람의 TRC-20 주소를 입력하세요. (거래소 출금 주소 또는 개인 지갑 주소)' : 'Enter the recipient\'s TRC-20 address (exchange deposit address or personal wallet).'}</li>
-                            <li style="margin-bottom:4px;">${isKo ? '"출금 요청" 버튼을 클릭하면 관리자 승인 대기 상태가 됩니다.' : 'Click "Request Withdrawal" to submit for admin approval.'}</li>
+                            <li style="margin-bottom:4px;">${isKo ? '"USDT 출금" 섹션에서 보낼 금액과 받는 주소(TRC-20 <strong style="color:var(--accent-gold);">T...</strong> 또는 BEP-20 <strong style="color:var(--accent-gold);">0x...</strong>)를 입력하세요.' : 'Enter the amount and recipient address (TRC-20 <strong style="color:var(--accent-gold);">T...</strong> or BEP-20 <strong style="color:var(--accent-gold);">0x...</strong>) in the "USDT Withdraw" section.'}</li>
+                            <li style="margin-bottom:4px;">${isKo ? '받는 주소의 네트워크는 회원님이 보유한 지갑 네트워크와 일치해야 합니다.' : 'The address network must match a wallet network you hold.'}</li>
+                            <li style="margin-bottom:4px;">${isKo ? '재확인 절차를 거치면 즉시 실행되며, <strong>회사 지갑 → 내 지갑 → 외부 지갑</strong> 순으로 자동 전송됩니다.' : 'After the confirm step it runs instantly, routing automatically <strong>corporate → your wallet → external wallet</strong>.'}</li>
                         </ol>
                         <div style="background:rgba(34,197,94,0.06); padding:8px 10px; border-radius:6px; border-left:3px solid #4ade80; font-size:0.78rem;">
                             <span style="color:#4ade80;">📌 ${isKo ? '수수료 안내' : 'Fee Info'}:</span> 
                             ${isKo 
-                                ? '출금 금액의 <strong>5%</strong>가 수수료로 차감됩니다. 예: 100 USDT 출금 시 5 USDT 수수료, 실제 수령액 95 USDT'
-                                : 'A <strong>5%</strong> fee is deducted from the withdrawal amount. E.g., withdrawing 100 USDT = 5 USDT fee, you receive 95 USDT.'
+                                ? '외부 출금은 2단계(회사 지갑 → 내 지갑 → 외부 지갑)로 진행됩니다.<br>· <strong>출금 수수료:</strong> 첫 회 <strong>$5</strong> / 이후 <strong>$3</strong><br>· <strong>가스 수수료:</strong> <strong>$7</strong> (TRC-20) / <strong>$1.50</strong> (BEP-20)<br>· <strong>최소 출금 금액:</strong> <strong>$100</strong>'
+                                : 'External withdrawals route in 2 steps (corporate → your wallet → external).<br>· <strong>Withdrawal fee:</strong> <strong>$5</strong> first time / <strong>$3</strong> after<br>· <strong>Gas fee:</strong> <strong>$7</strong> (TRC-20) / <strong>$1.50</strong> (BEP-20)<br>· <strong>Minimum withdrawal:</strong> <strong>$100</strong>'
                             }
                         </div>
                     </div>
@@ -143,7 +143,7 @@ window.showUsdtWalletGuide = function() {
                     <div style="margin-bottom:10px;">
                         <div style="font-weight:600; color:white; margin-bottom:3px;">Q. ${isKo ? '출금은 얼마나 걸리나요?' : 'How long do withdrawals take?'}</div>
                         <div style="color:var(--text-secondary); font-size:0.8rem; padding-left:14px;">
-                            ${isKo ? '관리자가 승인한 후 블록체인에 전송됩니다. 승인 후 보통 1~10분 내에 도착합니다.' : 'After admin approval, the TX is broadcast to the blockchain. It usually arrives within 1–10 minutes after approval.'}
+                            ${isKo ? '신청 즉시 처리되어 블록체인에 전송됩니다. 전송 후 보통 1~10분 내에 도착합니다.' : 'Processed instantly on request and broadcast to the blockchain. It usually arrives within 1–10 minutes after sending.'}
                         </div>
                     </div>
                     <div>

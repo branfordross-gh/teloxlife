@@ -48,6 +48,11 @@ class Member(Base):
     usdt_deposit_address = Column(String(100), nullable=True)
     usdt_derivation_index = Column(Integer, nullable=True)
     usdt_wallet_status = Column(String(20), default="none")
+    usdt_wallet_network = Column(String(10), default="TRC-20")
+    usdt_bep20_wallet_address = Column(String(100), nullable=True)
+    usdt_bep20_deposit_address = Column(String(100), nullable=True)
+    usdt_bep20_derivation_index = Column(Integer, nullable=True)
+    usdt_bep20_wallet_status = Column(String(20), default="none")
 
     accumulated_sales = Column(Numeric(15, 2), default=0.00)
     accumulated_income = Column(Numeric(15, 2), default=0.00)
@@ -112,6 +117,19 @@ class AdminLog(Base):
     action = Column(String(50))
     old_value = Column(String)
     new_value = Column(String)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MemberLog(Base):
+    """Audit trail for member account events (login, logout, signup, etc.).
+    Kept separate from financial transactions so the ledger stays clean."""
+    __tablename__ = "member_logs"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"))
+    action = Column(String(50))
+    detail = Column(String(500))
+    ip_address = Column(String(50))
+    user_agent = Column(String(255))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -227,6 +245,37 @@ class EmailMessage(Base):
     account = relationship("EmailAccount", backref="messages")
 
 
+class AirdropEvent(Base):
+    __tablename__ = "airdrop_events"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    amount_per_member = Column(Numeric(18, 2), nullable=False)
+    description = Column(String, nullable=True)
+    created_by_admin_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False)
+    conductor_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=True)
+    auth_code = Column(String(20), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+
+    creator = relationship("Member", foreign_keys=[created_by_admin_id])
+    conductor = relationship("Member", foreign_keys=[conductor_id])
+
+
+class AirdropClaim(Base):
+    __tablename__ = "airdrop_claims"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    event_id = Column(UUID(as_uuid=True), ForeignKey("airdrop_events.id"), nullable=False, index=True)
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False, index=True)
+    claimed_at = Column(DateTime(timezone=True), server_default=func.now())
+    transaction_id = Column(UUID(as_uuid=True), ForeignKey("transactions.id"), nullable=True)
+    amount_snapshot = Column(Numeric(18, 2), nullable=True)
+
+    event = relationship("AirdropEvent", backref="claims")
+    member = relationship("Member", backref="airdrop_claims")
+    transaction = relationship("Transaction", foreign_keys=[transaction_id])
+
+
 class UsdtTransaction(Base):
     __tablename__ = "usdt_transactions"
 
@@ -243,3 +292,60 @@ class UsdtTransaction(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     member = relationship("Member", backref="usdt_transactions")
+
+class WalletIssuanceRequest(Base):
+    __tablename__ = "wallet_issuance_requests"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False)
+    status = Column(String(30), default="PENDING_DEPOSIT")
+    network = Column(String(10), default="TRC-20")
+    expected_amount = Column(Numeric(15, 2), default=110.00)
+    credited_amount = Column(Numeric(15, 2), default=100.00)
+    fee_amount = Column(Numeric(15, 2), default=10.00)
+    external_from_address = Column(String(100), nullable=True)
+    deposit_tx_hash = Column(String(255), nullable=True)
+    issued_address = Column(String(100), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    member = relationship("Member", backref="wallet_issuance_requests")
+
+
+class SupplyChainSupplier(Base):
+    __tablename__ = "supply_chain_suppliers"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    username = Column(String(100), nullable=False, unique=True, index=True)
+    password_hash = Column(String(255), nullable=True)
+    company_name = Column(String(255), nullable=True)
+    is_active = Column(Boolean, default=True)
+    access_key = Column(String(64), nullable=True)
+    temp_code = Column(String(12), nullable=True)
+    temp_code_expires = Column(DateTime(timezone=True), nullable=True)
+    allocation_pct = Column(Numeric(5, 2), default=25.00)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    allocations = relationship("SupplyChainAllocation", backref="supplier")
+    products = relationship("SupplyChainSupplierProduct", backref="supplier", cascade="all, delete-orphan")
+
+
+class SupplyChainSupplierProduct(Base):
+    __tablename__ = "supply_chain_supplier_products"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    supplier_id = Column(UUID(as_uuid=True), ForeignKey("supply_chain_suppliers.id"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+
+
+class SupplyChainAllocation(Base):
+    __tablename__ = "supply_chain_allocations"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    supplier_id = Column(UUID(as_uuid=True), ForeignKey("supply_chain_suppliers.id"), nullable=False)
+    total_sales = Column(Numeric(15, 2), nullable=True)
+    allocation_pct = Column(Numeric(5, 2), nullable=True)
+    allocation_amount = Column(Numeric(15, 2), nullable=True)
+    calculated_at = Column(DateTime(timezone=True), server_default=func.now())
+    period_start = Column(DateTime(timezone=True), nullable=False)
+    period_end = Column(DateTime(timezone=True), nullable=True)

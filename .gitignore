@@ -14,3 +14,10 @@ graphify-out/
 *~
 html/uploads/*.pptx
 html/uploads/*.pdf
+# local dev/backup clutter
+*.bak*
+html/uploads/*.jpg
+html/uploads/*.jpeg
+html/uploads/*.png
+html/uploads/*.gif
+html/uploads/*.webp

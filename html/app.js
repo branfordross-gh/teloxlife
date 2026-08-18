@@ -26,7 +26,15 @@ window.bootApp = async function () {
     await window.fetchCurrentUser();
 
     const urlParams = new URLSearchParams(window.location.search);
-    if (window.location.pathname === '/register' || urlParams.get('sponsor')) {
+    const impersonateToken = urlParams.get('impersonate');
+    if (impersonateToken) {
+        state.token = impersonateToken;
+        localStorage.setItem('telox_token', impersonateToken);
+        await window.fetchCurrentUser();
+        window.history.replaceState({}, document.title, window.location.pathname);
+        state.lastRenderedView = null;
+        navigateTo('dashboard');
+    } else if (window.location.pathname === '/register' || urlParams.get('sponsor')) {
         showModal('register');
     } else if (state.user) {
         state.lastRenderedView = null;
@@ -215,11 +223,24 @@ window.showProfileModal = async function () {
         'en': 'TeloXLifeBusinessPresentation_EN1.pdf',
         'ko': 'TeloXLifeBusinessPresentation_KO.pdf',
         'es': 'TeloXLifeBusinessPresentation_ES.pdf',
-        'zh': 'TeloXLifeBusinessPresentation_ZH.pdf',
+        'zh': 'https://docs.google.com/presentation/d/1vc0vdZGFmJ-FmIEUWxVQk8s7eN_s07Oz/edit?usp=sharing&ouid=107594956729622511416&rtpof=true&sd=true',
         'ja': 'TeloXLifeBusinessPresentation_JA.pdf',
         'fr': 'TeloXLifeBusinessPresentation_FR.pdf'
     };
     const pdfFileName = pdfMap[lang] || pdfMap['en'];
+    window.openBusinessPresentation = function () {
+        const l = (window.state && state.currentLang) || 'en';
+        const pm = {
+            'en': 'TeloXLifeBusinessPresentation_EN1.pdf',
+            'ko': 'TeloXLifeBusinessPresentation_KO.pdf',
+            'es': 'TeloXLifeBusinessPresentation_ES.pdf',
+            'zh': 'https://docs.google.com/presentation/d/1vc0vdZGFmJ-FmIEUWxVQk8s7eN_s07Oz/edit?usp=sharing&ouid=107594956729622511416&rtpof=true&sd=true',
+            'ja': 'TeloXLifeBusinessPresentation_JA.pdf',
+            'fr': 'TeloXLifeBusinessPresentation_FR.pdf'
+        };
+        const pf = pm[l] || pm['en'];
+        window.open(pf.indexOf('http') === 0 ? pf : '/uploads/' + pf, '_blank');
+    };
 
     const unread = state.unreadCount || 0;
     const badgeHtml = unread > 0 ? `<div style="background:var(--accent-red); color:white; font-size:0.75rem; font-weight:bold; border-radius:50%; min-width:20px; height:20px; display:flex; align-items:center; justify-content:center; padding:0 4px; box-shadow:0 0 8px rgba(239,68,68,0.5);">${unread}</div>` : '';
@@ -246,8 +267,14 @@ window.showProfileModal = async function () {
                 </button>
                 <div style="border-top:1px solid var(--border-light); padding-top:12px;">
                     <div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:8px; font-weight:500;">${t('emailChangePassword')}</div>
-                    <input type="password" id="webmail-current-pw" placeholder="${t('emailCurrentPassword')}" style="width:100%; padding:8px; margin-bottom:6px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white; font-size:0.8rem;">
-                    <input type="password" id="webmail-new-pw" placeholder="${t('emailNewPassword')}" style="width:100%; padding:8px; margin-bottom:8px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white; font-size:0.8rem;">
+                    <div style="position:relative;">
+                        <input type="password" id="webmail-current-pw" placeholder="${t('emailCurrentPassword')}" style="width:100%; padding:8px; padding-right:40px; margin-bottom:6px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white; font-size:0.8rem;">
+                        <button type="button" id="webmail-current-pw-peek" onclick="togglePasswordPeek('webmail-current-pw','webmail-current-pw-peek')" style="position:absolute; right:6px; top:6px; background:transparent; border:none; cursor:pointer; font-size:0.95rem; padding:4px; opacity:0.55; color:var(--text-secondary);" title="Show">👁</button>
+                    </div>
+                    <div style="position:relative;">
+                        <input type="password" id="webmail-new-pw" placeholder="${t('emailNewPassword')}" style="width:100%; padding:8px; padding-right:40px; margin-bottom:8px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white; font-size:0.8rem;">
+                        <button type="button" id="webmail-new-pw-peek" onclick="togglePasswordPeek('webmail-new-pw','webmail-new-pw-peek')" style="position:absolute; right:6px; top:6px; background:transparent; border:none; cursor:pointer; font-size:0.95rem; padding:4px; opacity:0.55; color:var(--text-secondary);" title="Show">👁</button>
+                    </div>
                     <button type="button" class="btn-primary" style="width:100%; padding:8px; font-size:0.8rem;" onclick="updateWebmailPassword()">${t('emailUpdate')}</button>
                 </div>
             </div>
@@ -470,7 +497,7 @@ window.showProfileModal = async function () {
                     <button class="btn-outline" style="padding:9px 12px; text-align:left; display:flex; align-items:center; gap:8px; font-size:0.85rem; ${state.currentLang === 'ko' ? 'border-color:var(--accent-gold); color:var(--accent-gold);' : ''}" onclick="updateLanguage('ko')"><span style="font-size:1.2rem;">🇰🇷</span> 한국어</button>
                 </div>
             </div>
-            <button class="btn-outline" style="width:100%; margin-bottom:20px; border-color:var(--accent-gold); color:var(--accent-gold); display:flex; justify-content:center; align-items:center; gap:10px;" onclick="window.open('/uploads/${pdfFileName}', '_blank')">
+            <button class="btn-outline" style="width:100%; margin-bottom:20px; border-color:var(--accent-gold); color:var(--accent-gold); display:flex; justify-content:center; align-items:center; gap:10px;" onclick="openBusinessPresentation()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                 ${t('businessPresentation')}
             </button>
@@ -772,6 +799,19 @@ window.sendInvitation = async function (pId, pos) {
     } catch (e) { showToast(e.message); }
 };
 
+window.togglePasswordPeek = function (inputId, btnId) {
+    var input = document.getElementById(inputId);
+    var btn = document.getElementById(btnId);
+    if (!input) return;
+    var show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    if (btn) {
+        btn.textContent = show ? '🙈' : '👁';
+        btn.title = show ? 'Hide' : 'Show';
+        btn.style.opacity = show ? '0.9' : '0.55';
+    }
+};
+
 window.showModal = function (type, ps) {
     const m = document.getElementById('modal-container'),
         isL = type === 'login',
@@ -798,7 +838,10 @@ window.showModal = function (type, ps) {
     if (isL) {
         formHtml = `<form id="auth-form">
             <input type="text" id="auth-email" placeholder="${t('email')}" required>
-            <input type="password" id="auth-password" placeholder="${t('password')}" required>
+            <div style="position:relative;">
+                <input type="password" id="auth-password" placeholder="${t('password')}" required style="width:100%; padding-right:42px;">
+                <button type="button" id="auth-password-peek" onclick="togglePasswordPeek('auth-password','auth-password-peek')" style="position:absolute; right:4px; top:50%; transform:translateY(-50%); background:transparent; border:none; cursor:pointer; font-size:1.05rem; padding:6px; opacity:0.55; color:var(--text-secondary);" title="Show">👁</button>
+            </div>
             <div style="display:flex; justify-content:space-between; margin-top:-5px; margin-bottom:12px;">
                 <a style="color:var(--accent-gold); cursor:pointer; font-size:0.8rem;" onclick="showModal('recover')">${isKo ? '임시 이메일 변경' : 'Change Temporary Email'}</a>
                 <a style="color:var(--accent-gold); cursor:pointer; font-size:0.8rem;" onclick="showModal('forgot')">${t('forgotPasswordLink')}</a>
@@ -870,7 +913,10 @@ window.showModal = function (type, ps) {
             
             <div style="margin-bottom:15px;">
                 <label style="display:block; font-size:0.8rem; color:var(--text-secondary); margin-bottom:5px;">${t('password') || 'Password'} *</label>
-                <input type="password" id="auth-password" placeholder="Password" required style="width:100%; padding:10px; border-radius:8px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white;">
+                <div style="position:relative;">
+                    <input type="password" id="auth-password" placeholder="Password" required style="width:100%; padding:10px; padding-right:42px; border-radius:8px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white;">
+                    <button type="button" id="auth-password-peek" onclick="togglePasswordPeek('auth-password','auth-password-peek')" style="position:absolute; right:6px; top:50%; transform:translateY(-50%); background:transparent; border:none; cursor:pointer; font-size:1.05rem; padding:6px; opacity:0.55; color:var(--text-secondary);" title="Show">👁</button>
+                </div>
             </div>
 
             <div style="margin-bottom:15px;">
@@ -930,7 +976,7 @@ window.showModal = function (type, ps) {
         formHtml = '<form id="forgot-form"><input type="email" id="forgot-email" placeholder="' + t('email') + '" required><button type="submit" class="btn-primary" style="width:100%;margin-top:10px">' + t('sendResetCode') + '</button></form>';
     } else if (isP) {
         const emailParam = params.get('email') || '';
-        formHtml = '<form id="reset-form"><input type="email" id="reset-email" placeholder="' + t('email') + '" value="' + emailParam + '" required><input type="text" id="reset-code" placeholder="' + t('verificationCode') + '" required><input type="password" id="reset-password" placeholder="' + t('newPassword') + '" required><button type="submit" class="btn-primary" style="width:100%;margin-top:10px">' + t('resetPasswordBtn') + '</button></form>';
+        formHtml = '<form id="reset-form"><input type="email" id="reset-email" placeholder="' + t('email') + '" value="' + emailParam + '" required><input type="text" id="reset-code" placeholder="' + t('verificationCode') + '" required><div style="position:relative;"><input type="password" id="reset-password" placeholder="' + t('newPassword') + '" required style="width:100%; padding-right:42px;"><button type="button" id="reset-password-peek" onclick="togglePasswordPeek(\'reset-password\',\'reset-password-peek\')" style="position:absolute; right:4px; top:50%; transform:translateY(-50%); background:transparent; border:none; cursor:pointer; font-size:1.05rem; padding:6px; opacity:0.55; color:var(--text-secondary);" title="Show">👁</button></div><button type="submit" class="btn-primary" style="width:100%;margin-top:10px">' + t('resetPasswordBtn') + '</button></form>';
     } else if (isRec) {
         const oldEmailParam = params.get('old_email') || '';
         const teloxIdParam = params.get('telox_id') || '';
