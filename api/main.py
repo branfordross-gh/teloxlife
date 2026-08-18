@@ -2035,7 +2035,7 @@ def checkout(req: schemas.CheckoutRequest, db: Session = Depends(database.get_db
             try:
                 _resp = _req.post(
                     f"{_sweep_url}/wallet/sweep",
-                    json={"from_index": _sweep_idx},
+                    json={"from_index": _sweep_idx, "amount": _sweep_amt},
                     timeout=120
                 )
                 _body = _resp.json() if _resp.ok else {}
