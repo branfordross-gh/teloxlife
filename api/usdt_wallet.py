@@ -2616,6 +2616,111 @@ def treasury_sweep_excess(db: Session):
         print(f"[TREASURY SWEEP] error: {exc}")
 
 
+_auto_refuel_last_run = None
+BNB_REFUEL_MIN = Decimal("0.05")      # BNB below this triggers auto-refuel
+BNB_REFUEL_TARGET = Decimal("0.10")   # BNB target after refuel
+TRX_REFUEL_MIN = Decimal("25")        # TRX below this triggers auto-refuel
+TRX_REFUEL_TARGET = Decimal("60")     # TRX target after refuel
+TRX_SOURCE_CANDIDATES = [108, 200, 201, 0, 1, 2, 3, 4, 5]
+
+
+def _gateway_index_native(index: int, net: str) -> float:
+    """Live native (TRX/BNB) balance for a gateway derivation index."""
+    try:
+        r = requests.get(
+            f"{WALLET_API_URL}/wallet/balance",
+            params={
+                "derivation_index": index,
+                "trc20_derivation_index": index,
+                "bep20_derivation_index": index,
+            },
+            headers={"X-Internal-Key": os.getenv("WALLET_API_KEY", "")},
+            timeout=10,
+        )
+        if r.status_code == 200:
+            for n in r.json().get("networks", []):
+                if n.get("network") == net:
+                    return float(n.get("native_balance") or 0.0)
+    except Exception as e:
+        print(f"[AUTO-REFUEL] balance probe failed idx={index} {net}: {e}")
+    return 0.0
+
+
+def auto_refuel_gas(db: Session):
+    """Keep corporate gas topped up automatically so payouts never stall.
+
+    - BNB: transferred from sibling custodial index 108 via the gateway's
+      /wallet/bep20/refuel when the corporate BEP-20 balance is below
+      BNB_REFUEL_MIN (target BNB_REFUEL_TARGET).
+    - TRX: transferred from the TRX-richest candidate index via
+      /wallet/send-trx when the corporate TRC-20 balance is below
+      TRX_REFUEL_MIN (target TRX_REFUEL_TARGET).
+    Throttled to once per 30 minutes; skipped during maintenance. Failures are
+    logged and surfaced to the admin gas modal so a manual top-up can be made
+    when the sibling source wallet is dry."""
+    global _auto_refuel_last_run
+    import time as _t
+    now = _t.time()
+    if _auto_refuel_last_run and (now - _auto_refuel_last_run) < 1800:
+        return
+    _auto_refuel_last_run = now
+    try:
+        if usdt_maintenance_active():
+            return
+        _key = os.getenv("WALLET_API_KEY", "")
+        # BNB refuel
+        try:
+            bnb = float(get_bnb_balance(CORPORATE_BEP20_RECEIVE_ADDRESS) or 0.0)
+            if bnb < float(BNB_REFUEL_MIN):
+                resp = requests.post(
+                    f"{WALLET_API_URL}/wallet/bep20/refuel",
+                    json={
+                        "corporate_index": CORPORATE_BEP20_WALLET_INDEX,
+                        "target_bnb": float(BNB_REFUEL_TARGET),
+                        "source_candidates": [108],
+                    },
+                    headers={"X-Internal-Key": _key},
+                    timeout=180,
+                )
+                if resp.status_code == 200:
+                    print(f"[AUTO-REFUEL] BNB refueled (target {float(BNB_REFUEL_TARGET)}): {resp.text[:120]}")
+                else:
+                    print(f"[AUTO-REFUEL] BNB refuel failed (bnb={bnb}): {resp.text[:150]}")
+            else:
+                print(f"[AUTO-REFUEL] BNB ok ({bnb:.4f})")
+        except Exception as exc:
+            print(f"[AUTO-REFUEL] BNB error: {exc}")
+        # TRX refuel
+        try:
+            trx = _gateway_index_native(CORPORATE_WALLET_INDEX, "trc20")
+            if trx < float(TRX_REFUEL_MIN):
+                source = None
+                for idx in TRX_SOURCE_CANDIDATES:
+                    if _gateway_index_native(idx, "trc20") >= float(TRX_REFUEL_TARGET):
+                        source = idx
+                        break
+                if source is None:
+                    print(f"[AUTO-REFUEL] TRX low ({trx:.1f}) but no TRX-rich sibling found — manual top-up needed")
+                else:
+                    amt = max(float(TRX_REFUEL_TARGET) - trx, 5.0)
+                    resp = requests.post(
+                        f"{WALLET_API_URL}/wallet/send-trx",
+                        json={"from_index": source, "to_address": CORPORATE_TRC20_RECEIVE_ADDRESS, "amount": amt},
+                        headers={"X-Internal-Key": _key},
+                        timeout=120,
+                    )
+                    if resp.status_code == 200:
+                        print(f"[AUTO-REFUEL] TRX refueled {amt:.0f} from idx {source}: {resp.json().get('tx_hash', '')}")
+                    else:
+                        print(f"[AUTO-REFUEL] TRX refuel failed (trx={trx:.1f}): {resp.text[:150]}")
+            else:
+                print(f"[AUTO-REFUEL] TRX ok ({trx:.1f})")
+        except Exception as exc:
+            print(f"[AUTO-REFUEL] TRX error: {exc}")
+    except Exception as exc:
+        print(f"[AUTO-REFUEL] error: {exc}")
+
+
 def _background_sync_loop():
     """Background thread that syncs deposits from TronGrid every 2 minutes."""
     global _auto_sweep_last_run, _bep20_sweep_last_run
@@ -2636,6 +2741,7 @@ def _background_sync_loop():
                 sync_bep20_balance_deltas(db)
                 sync_corporate_balance_deltas(db)
                 treasury_sweep_excess(db)
+                auto_refuel_gas(db)
                 # Native corporate coin flows (TRX / BNB) for the accounting feed
                 sync_corporate_trx_native(db)
                 sync_corporate_bnb_native(db)
@@ -4088,6 +4194,41 @@ def get_corporate_wallet_status(db: Session = Depends(database.get_db), current_
     except Exception:
         bep20_bnb_balance = 0.0
 
+    # ── Authoritative corporate balances via the gateway (index 6) — includes
+    # ── live native gas (TRX/BNB); falls back to the local probes above. ──
+    trc20_receive_trx = 0.0
+    bep20_receive_bnb = 0.0
+    try:
+        _gw_resp = requests.get(
+            f"{WALLET_API_URL}/wallet/balance",
+            params={
+                "derivation_index": CORPORATE_BEP20_WALLET_INDEX,
+                "trc20_derivation_index": CORPORATE_BEP20_WALLET_INDEX,
+                "bep20_derivation_index": CORPORATE_BEP20_WALLET_INDEX,
+            },
+            headers={"X-Internal-Key": os.getenv("WALLET_API_KEY", "")},
+            timeout=8,
+        )
+        if _gw_resp.status_code == 200:
+            for _n in _gw_resp.json().get("networks", []):
+                if _n.get("network") == "trc20":
+                    trc20_receive_usdt = float(_n.get("usdt_balance") or trc20_receive_usdt)
+                    trc20_receive_trx = float(_n.get("native_balance") or 0.0)
+                elif _n.get("network") == "bep20":
+                    bep20_receive_usdt = float(_n.get("usdt_balance") or bep20_receive_usdt)
+                    bep20_receive_bnb = float(_n.get("native_balance") or 0.0)
+    except Exception as exc:
+        print(f"[CORP STATUS] gateway balance probe failed: {exc}")
+
+    # ── Secured Trust Wallet monitoring (post-sweep treasury) ──
+    secured_wallet_usdt = _safe_usdt(SECURED_SWEEP_DEST, "BEP-20")
+    try:
+        secured_wallet_bnb = float(get_bnb_balance(SECURED_SWEEP_DEST) or 0.0)
+    except Exception:
+        secured_wallet_bnb = 0.0
+
+    legacy_corp_bep20_usdt = float(get_bep20_usdt_balance(CORPORATE_BEP20_WALLET_ADDRESS) or 0)
+
     # Aggregate the card total: dedupe when receive==send after rotation (same index)
     _seen_addrs=set()
     _total_parts=[]
@@ -4135,10 +4276,25 @@ def get_corporate_wallet_status(db: Session = Depends(database.get_db), current_
         "bep20_send_usdt": bep20_send_usdt,
         "bep20_send_address": _NEW_CORP_BEP20,
         "bep20_bnb_balance": bep20_bnb_balance,
+        # New secured Trust Wallet (post-sweep treasury)
+        "secured_wallet_usdt": secured_wallet_usdt,
+        "secured_wallet_bnb": secured_wallet_bnb,
+        "secured_wallet_address": SECURED_SWEEP_DEST,
+        # Live native gas on the operating corporate wallets
+        "trc20_receive_trx": trc20_receive_trx,
+        "bep20_receive_bnb": bep20_receive_bnb,
+        # Per-wallet breakdown for the admin panel table
+        "wallets": [
+            {"label": "Corporate TRC-20", "network": "TRC-20", "address": CORPORATE_TRC20_RECEIVE_ADDRESS, "usdt": trc20_receive_usdt, "native_symbol": "TRX", "native_balance": trc20_receive_trx, "role": "operating"},
+            {"label": "Corporate BEP-20", "network": "BEP-20", "address": CORPORATE_BEP20_RECEIVE_ADDRESS, "usdt": bep20_receive_usdt, "native_symbol": "BNB", "native_balance": bep20_receive_bnb, "role": "operating"},
+            {"label": "Secured Trust Wallet", "network": "BEP-20", "address": SECURED_SWEEP_DEST, "usdt": secured_wallet_usdt, "native_symbol": "BNB", "native_balance": secured_wallet_bnb, "role": "secured"},
+            {"label": "Legacy TRC-20 (old)", "network": "TRC-20", "address": CORPORATE_WALLET_ADDRESS, "usdt": cached["usdt_balance"], "native_symbol": "TRX", "native_balance": cached["trx_balance"], "role": "legacy"},
+            {"label": "Legacy BEP-20 (old)", "network": "BEP-20", "address": CORPORATE_BEP20_WALLET_ADDRESS, "usdt": legacy_corp_bep20_usdt, "native_symbol": "BNB", "native_balance": 0.0, "role": "legacy"},
+        ],
         # Legacy/archived old corporate (drained/archived post-incident)
         "legacy_corp_trc20_usdt": cached["usdt_balance"],
         "legacy_corp_trc20_address": CORPORATE_WALLET_ADDRESS,
-        "legacy_corp_bep20_usdt": float(get_bep20_usdt_balance(CORPORATE_BEP20_WALLET_ADDRESS) or 0),
+        "legacy_corp_bep20_usdt": legacy_corp_bep20_usdt,
         "legacy_corp_bep20_address": CORPORATE_BEP20_WALLET_ADDRESS,
         # Gas / energy (TronGrid-cached)
         "usdt_balance": corporate_usdt_total,

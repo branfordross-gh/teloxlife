@@ -90,12 +90,12 @@ window.renderAdmin = async (c) => {
                     <button class="btn-primary" style="padding:3px 10px; font-size:0.62rem; background:linear-gradient(90deg,#ffaa00,#f59e0b); color:#000; font-weight:800; border:none; border-radius:4px; cursor:pointer; white-space:nowrap; box-shadow:0 2px 6px rgba(255,165,0,0.35);" onclick="event.stopPropagation(); adminSweepAll()">🧹 Sweep</button>
                 </div>
             </div>
-            <div class="balance-value" style="color:var(--accent-gold); font-size:1.8rem; font-weight:800;" id="corporate-usdt-total-val">-- USDT</div>
-            <div style="display:flex; gap:16px; margin-top:8px; flex-wrap:wrap;">
-                <span style="font-size:1rem; font-weight:800; color:#c78b4a;">🟫 ${_a(['TRC-20', 'TRC-20'])} (${_a(['입금', 'RECEIVE'])}): $<span id="corp-trc-usdt-val">--</span></span>
-                <span style="font-size:1rem; font-weight:800; color:#F0B90B;">🟨 ${_a(['BEP-20', 'BEP-20'])} (${_a(['입금', 'RECEIVE'])}): $<span id="corp-bep-usdt-val">--</span></span>
+            <div class="balance-value" style="color:var(--text-primary); font-size:1.15rem; font-weight:800;" id="corporate-usdt-total-val">-- USDT</div>
+            <div style="display:flex; gap:16px; margin-top:8px; flex-wrap:wrap; font-size:0.82rem;">
+                <span style="font-weight:700; color:#c78b4a;">🟫 ${_a(['TRC-20', 'TRC-20'])} (${_a(['입금', 'RECEIVE'])}): $<span id="corp-trc-usdt-val">--</span></span>
+                <span style="font-weight:700; color:#F0B90B;">🟨 ${_a(['BEP-20', 'BEP-20'])} (${_a(['입금', 'RECEIVE'])}): $<span id="corp-bep-usdt-val">--</span></span>
             </div>
-            <div style="display:flex; gap:16px; margin-top:4px; flex-wrap:wrap; font-size:0.8rem; font-weight:700;">
+            <div style="display:flex; gap:16px; margin-top:4px; flex-wrap:wrap; font-size:0.75rem; font-weight:700;">
                 <span style="color:#c78b4a;">${_a(['즉시송금', 'SEND'])} (TRC-20): $<span id="corp-trc-send-val" style="color:#c78b4a;">--</span></span>
                 <span style="color:#F0B90B;">${_a(['즉시송금', 'SEND'])} (BEP-20): $<span id="corp-bep-send-val" style="color:#F0B90B;">--</span></span>
             </div>
@@ -104,6 +104,7 @@ window.renderAdmin = async (c) => {
                 <span style="color:var(--text-secondary); cursor:pointer;" id="corp-bnb-mini" onclick="event.stopPropagation(); showGasWarningModal()">⛽ BNB: --</span>
                 <span style="font-size:0.6rem; color:var(--text-secondary); font-weight:400;" id="corporate-balance-updated"></span>
             </div>
+            <div id="corp-wallets-table" style="margin-top:10px;"></div>
         </div>
 
         <div style="margin-bottom:10px; font-weight:700; font-size:0.85rem; color:var(--text-secondary); margin-top:10px;">
@@ -361,6 +362,28 @@ window.renderAdmin = async (c) => {
                     _txt('total-member-crypto-val', '$' + fmt(data.total_member_crypto, 2));
                     _txt('accumulated-payout-fees-val', '$' + fmt(data.total_payout_fees, 2));
                     _txt('accumulated-withdrawal-fees-val', '$' + fmt(data.total_withdrawal_fees, 2));
+                    // ── Wallet breakdown table (incl. secured Trust Wallet) ──
+                    const wtEl = document.getElementById('corp-wallets-table');
+                    if (wtEl) {
+                        const wallets = Array.isArray(data.wallets) ? data.wallets : [];
+                        if (wallets.length) {
+                            const short = (a) => a ? a.slice(0, 6) + '…' + a.slice(-4) : '-';
+                            const rows = wallets.map(w => {
+                                const isSecured = w.role === 'secured';
+                                const gas = (w.native_balance > 0) ? fmt(w.native_balance, w.native_symbol === 'TRX' ? 0 : 3) + ' ' + w.native_symbol : '-';
+                                return `<div style="display:flex; align-items:center; gap:8px; padding:5px 8px; border-bottom:1px solid var(--border-light); font-size:0.7rem; border-radius:6px; ${isSecured ? 'background:rgba(76,175,80,0.07); border:1px solid rgba(76,175,80,0.35); margin-bottom:4px;' : ''}">
+                                    <span style="font-weight:700; width:130px; flex-shrink:0; ${isSecured ? 'color:var(--accent-green);' : ''}">${w.label}${isSecured ? ' 🔒' : ''}</span>
+                                    <span style="color:var(--text-secondary); width:64px; flex-shrink:0;">${w.network}</span>
+                                    <code style="font-family:monospace; color:var(--accent-gold); flex:1; word-break:break-all;">${short(w.address)}</code>
+                                    <span style="font-weight:800; width:90px; text-align:right; flex-shrink:0; color:${isSecured ? 'var(--accent-green)' : 'var(--text-primary)'};">$${fmtBal(w.usdt)}</span>
+                                    <span style="width:90px; text-align:right; flex-shrink:0; color:var(--text-secondary);">⛽ ${gas}</span>
+                                </div>`;
+                            }).join('');
+                            wtEl.innerHTML = `<div style="font-size:0.65rem; color:var(--text-secondary); font-weight:700; margin-bottom:4px;">${isKoNow ? '📒 전체 지갑 모니터링' : '📒 All Wallet Balances'}</div>` + rows;
+                        } else {
+                            wtEl.innerHTML = '';
+                        }
+                    }
                     window._gasData = { trx, bnb, trc, bep, available_energy: data.available_energy, bnb_price: data.bnb_price, trx_price: data.trx_price };
                 }
             } catch (e) { console.error('Failed to fetch corporate status:', e); }
