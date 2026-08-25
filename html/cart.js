@@ -96,16 +96,20 @@ window.doCheckout = async () => {
     const feeRates = walletInfo.fee_rates || { cash_wallet: 0.15, usdt_wallet: 0.05, new_money: 0.07 };
 
     // Step 2: Show payment source selection modal
-    showPaymentSourceModal(total, cashBal, usdtBal, feeRates);
+    showPaymentSourceModal(total, cashBal, usdtBal, feeRates, !!walletInfo.maintenance);
 };
 
-function showPaymentSourceModal(total, cashBal, usdtBal, feeRates) {
+function showPaymentSourceModal(total, cashBal, usdtBal, feeRates, usdtPaused) {
     const w = document.createElement('div');
     w.id = 'checkout-modal-wrapper';
-    
+
     // Calculate max usable amounts (amount + fee must fit in balance)
     const maxCash = Math.floor(cashBal / (1 + feeRates.cash_wallet) * 100) / 100;
     const maxUsdt = Math.floor(usdtBal / (1 + feeRates.usdt_wallet) * 100) / 100;
+    const usdtDisabled = usdtPaused ? 'disabled' : '';
+    const usdtNote = usdtPaused
+        ? '<div style="font-size:0.75rem; color:var(--accent-gold); margin-top:6px;">🛠️ USDT wallet payments are paused during USDT system maintenance. Use Cash Wallet or New Money (Admin-confirmed).</div>'
+        : '';
 
     w.innerHTML = `<div class="modal-backdrop" style="z-index:9999;">
         <div class="modal-content" style="max-width:480px; max-height:90vh; overflow-y:auto;">
@@ -114,6 +118,7 @@ function showPaymentSourceModal(total, cashBal, usdtBal, feeRates) {
                 ${t('orderTotal')}: <strong style="color:var(--accent-gold);">$${fmt(total)}</strong>
             </p>
             
+            ${usdtPaused ? '' : `
             <div style="border:1px solid var(--border-light); border-radius:10px; padding:14px; margin-bottom:12px; background:rgba(0,200,83,0.03);">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                     <span style="font-weight:700; font-size:0.95rem;">💎 ${t('usdtWallet')}</span>
@@ -122,10 +127,10 @@ function showPaymentSourceModal(total, cashBal, usdtBal, feeRates) {
                 <div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:8px;">
                     ${t('availableBalance')}: <strong>$${fmt(usdtBal)}</strong> (max usable: $${fmt(Math.min(maxUsdt, total))})
                 </div>
-                <input type="number" id="pay-usdt" value="0" min="0" max="${Math.min(maxUsdt, total).toFixed(2)}" step="0.01" 
+                <input type="number" id="pay-usdt" value="0" min="0" max="${Math.min(maxUsdt, total).toFixed(2)}" step="0.01"
                     style="width:100%; padding:10px; border-radius:8px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:var(--text-primary); font-size:1rem;"
                     oninput="recalcCheckout(${total}, ${maxCash}, ${maxUsdt}, ${feeRates.cash_wallet}, ${feeRates.usdt_wallet}, ${feeRates.new_money})">
-            </div>
+            </div>`}
 
             <!-- Source 2: Cash Wallet -->
             <div style="border:1px solid var(--border-light); border-radius:10px; padding:14px; margin-bottom:12px;">
@@ -175,7 +180,8 @@ function showPaymentSourceModal(total, cashBal, usdtBal, feeRates) {
 }
 
 window.recalcCheckout = (total, maxCash, maxUsdt, cashRate, usdtRate, newMoneyRate) => {
-    let payUsdt = parseFloat(document.getElementById('pay-usdt').value) || 0;
+    const usdtInput = document.getElementById('pay-usdt');
+    let payUsdt = usdtInput ? (parseFloat(usdtInput.value) || 0) : 0;
     let payCash = parseFloat(document.getElementById('pay-cash').value) || 0;
 
     // Clamp to max usable and total
@@ -223,8 +229,22 @@ window.recalcCheckout = (total, maxCash, maxUsdt, cashRate, usdtRate, newMoneyRa
     document.getElementById('total-charged-display').textContent = '$' + fmt(grandTotal);
 
     // Status hint
+    let corpHint = '';
+    if (payNewMoney > 0) {
+        const umail = (state.user && state.user.email) ? state.user.email : '';
+        const prefill = (state.user && (state.user.trc20_address || state.user.bep20_address || state.user.usdt_wallet_address || state.user.usdt_bep20_wallet_address || '')) || '';
+        corpHint = '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;border:1px solid rgba(255,183,77,.25);background:rgba(255,183,77,.06);font-size:.72rem;line-height:1.7;text-align:left;color:var(--text-secondary);">' +
+            '🏦 <strong style="color:var(--accent-gold);">External Payment Instructions</strong><br>' +
+            '· Send <strong>$' + fmt(payNewMoney) + '</strong> in USDT<br>' +
+            '· TRC-20: <code style="word-break:break-all;">TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE</code><br>' +
+            '· BEP-20: <code style="word-break:break-all;">0xf4dfCCe9043DbD0faaab7766D5Dde26274CFc73c</code><br>' +
+            '· <strong>Enter the wallet address you will send FROM</strong> (TRC-20 T... or BEP-20 0x...) so your deposit is matched &amp; processed automatically:<br>' +
+            '<input id="checkout-send-addr" type="text" value="' + prefill + '" placeholder="T... or 0x..." style="width:100%; margin-top:6px; padding:8px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:var(--text-primary); font-size:0.75rem; font-family:monospace;" />' +
+            (umail ? '<div style="margin-top:4px; opacity:0.8;">' + (state.currentLang === 'ko' ? '등록된 회원: ' : 'Registered member: ') + umail + '</div>' : '') +
+            '</div>';
+    }
     const statusHint = payNewMoney > 0 
-        ? '<span style="color:var(--accent-gold); font-size:0.75rem;">⏳ Order will be PENDING until Admin confirms external payment.</span>'
+        ? '<span style="color:var(--accent-gold); font-size:0.75rem;">⏳ Order will be PENDING until Admin confirms external payment.</span>' + corpHint
         : '<span style="color:var(--accent-green); font-size:0.75rem;">✅ Order will be processed automatically.</span>';
     
     let hintEl = document.getElementById('checkout-status-hint');
@@ -246,16 +266,24 @@ window.submitMultiSourceCheckout = async (total) => {
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Processing...'; btn.style.opacity = '0.6'; }
 
     try {
-        const payUsdt = parseFloat(document.getElementById('pay-usdt').value) || 0;
+        const usdtInput = document.getElementById('pay-usdt');
+        const payUsdt = usdtInput ? (parseFloat(usdtInput.value) || 0) : 0;
         const payCash = parseFloat(document.getElementById('pay-cash').value) || 0;
         const payNewMoney = Math.max(0, total - payUsdt - payCash);
 
         const items = state.cart.map(c => ({ product_id: c.product_id, quantity: c.quantity }));
+        // Prefer the sending address the member entered at checkout, then the
+        // registered sending addresses, then any system-issued wallet address.
+        const sendInput = document.getElementById('checkout-send-addr');
+        const sendTyped = sendInput ? sendInput.value.trim() : '';
+        const sendRegistered = (state.user && (state.user.trc20_address || state.user.bep20_address || '')) || '';
+        const sendFallback = (state.user && (state.user.usdt_wallet_address || state.user.usdt_bep20_wallet_address || state.user.usdt_deposit_address || state.user.usdt_bep20_deposit_address || '')) || '';
         const payload = {
             items,
             pay_usdt_wallet: payUsdt,
             pay_cash_wallet: payCash,
-            pay_new_money: payNewMoney
+            pay_new_money: payNewMoney,
+            external_from_address: (payNewMoney > 0 ? (sendTyped || sendRegistered || sendFallback || null) : null)
         };
 
         const res = await apiCall('/api/orders/checkout', 'POST', payload);
@@ -312,14 +340,25 @@ function showOrderSuccess(res) {
             <h2 style="color:${isPending ? 'var(--accent-gold)' : 'var(--accent-green)'};margin-bottom:8px">${t('orderSuccess')}</h2>
             <p style="color:var(--text-secondary);margin-bottom:24px">${isPending ? t('orderPending') : t('orderAutoProcessed')}</p>
         </div>
+        ${isPending && (res.pay_new_money || 0) > 0 ? `
+        <div class="card card-glow" style="border:1px solid rgba(240,185,11,0.3); margin-bottom:12px;">
+            <div style="font-weight:700; margin-bottom:8px;">🏦 New Money Payment Instructions</div>
+            <p style="font-size:0.82rem; color:var(--text-secondary); line-height:1.6; margin-bottom:10px;">
+                Please send <strong style="color:var(--accent-gold);">$${fmt((res.pay_new_money || 0) + (res.fee_new_money || 0))} USDT</strong> (amount + ${(10).toFixed(0)}% fee) to ONE of the official TeloX corporate wallets below, or pay cash to your Center. Admin will confirm your order once payment is received.
+            </p>
+            <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border-light); border-radius:8px; padding:10px; margin-bottom:8px;">
+                <div style="font-size:0.72rem; font-weight:700; color:#c78b4a; margin-bottom:4px;">TRC-20 (Tron)</div>
+                <code style="font-size:0.78rem; word-break:break-all; color:var(--text-primary);">TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE</code>
+            </div>
+            <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border-light); border-radius:8px; padding:10px;">
+                <div style="font-size:0.72rem; font-weight:700; color:#F0B90B; margin-bottom:4px;">BEP-20 (BSC)</div>
+                <code style="font-size:0.78rem; word-break:break-all; color:var(--text-primary);">0xf4dfCCe9043DbD0faaab7766D5Dde26274CFc73c</code>
+            </div>
+        </div>` : ''}
         <div class="card card-glow">
             <div class="cart-total-row">
                 <span class="cart-total-label">${t('orderTotal')}</span>
                 <span class="cart-total-value">$${fmt(res.total_amount)}</span>
-            </div>
-            <div class="cart-total-row">
-                <span class="cart-total-label">${t('pointsEarned')}</span>
-                <span class="cart-total-value" style="color:var(--accent-gold)">+${fmt(res.points_earned)} Pts</span>
             </div>
             <div style="border-top:1px solid var(--border-light); padding-top:10px; margin-top:6px;">
                 <div style="font-weight:600; font-size:0.85rem; margin-bottom:6px; color:var(--text-secondary);">${t('feeBreakdown')}:</div>

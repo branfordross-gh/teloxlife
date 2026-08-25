@@ -220,10 +220,10 @@ def check_rank_retention_downgrade(member: models.Member, db: Session):
     current_cycle = float(member.current_cycle_income or 0)
 
     cap_multiplier = 2.0
-    if accum_sales < 3000:
-        cap_multiplier = 0.64
-    elif rank_info:
+    if rank_info:
         cap_multiplier = rank_info['cap']
+    elif accum_sales < 3000:
+        cap_multiplier = 0.64
 
     max_income = cycle_sales * cap_multiplier
     remaining = max_income - current_cycle
@@ -238,19 +238,20 @@ def check_rank_retention_downgrade(member: models.Member, db: Session):
         return False
 
     old_rank = member.rank
-    member.rank = 'General'
+    new_rank = '3 Star' if member.rank in ('Director', 'Master', 'Globalist') else 'General'
+    member.rank = new_rank
     import logging
-    logging.warning(f'Rank downgraded: {member.email} from {old_rank} to General ({downgrade_reason})')
+    logging.warning(f'Rank downgraded: {member.email} from {old_rank} to {new_rank} ({downgrade_reason})')
     db.add(models.Transaction(
         member_id=member.id,
         tx_type='RANK_DOWNGRADE',
         amount=Decimal('0'),
-        description=f'Rank downgraded from {old_rank} to General — {downgrade_reason}'
+        description=f'Rank downgraded from {old_rank} to {new_rank} — {downgrade_reason}'
     ))
     db.add(models.Notification(
         member_id=member.id,
         title='Rank Downgraded',
-        content=f'Your rank has been downgraded from {old_rank} to General. {downgrade_reason}. Repurchase to restore your rank.'
+        content=f'Your rank has been downgraded from {old_rank} to {new_rank}. {downgrade_reason}. Repurchase to restore your rank.'
     ))
     for admin_email in ['admin@intellibourne.com', 'branfordross@gmail.com', 'usazeus1@gmail.com', 'admin@teloxlife.com']:
         admin = db.query(models.Member).filter(models.Member.email == admin_email).first()
@@ -258,7 +259,7 @@ def check_rank_retention_downgrade(member: models.Member, db: Session):
             db.add(models.Notification(
                 member_id=admin.id,
                 title=f'Rank Downgrade: {member.full_name or member.email}',
-                content=f'{member.full_name or member.email} ({member.telox_id}) was downgraded from {old_rank} to General. {downgrade_reason}.'
+                content=f'{member.full_name or member.email} ({member.telox_id}) was downgraded from {old_rank} to {new_rank}. {downgrade_reason}.'
             ))
     return True
 
@@ -296,15 +297,16 @@ def apply_payout(member: models.Member, amount: Decimal, tx_type: str, descripti
 
     rank_info = RANK_REQUIREMENTS.get(member.rank)
     # Cap rule (matches member Dashboard "Self Purchase Cap Qualification"):
-    #   current cycle purchases < $3,000  → 64% cap of cycle purchases
-    #   current cycle purchases >= $3,000 → rank-based cap (Star: 200%, Director+: 300%, General: 200%)
+    #   High rankers (Star/Director/Master/Globalist) keep their rank payout
+    #   limit (200% Stars, 300% Director+) until cycle income hits it.
+    #   General members only: cycle purchases < $3,000 → 64%, else → 200%.
     accum_sales = member.accumulated_sales or Decimal('0')
     cycle_sales = member.current_cycle_sales or Decimal('0')
 
-    if cycle_sales < Decimal('3000'):
-        cap_multiplier = Decimal('0.64')
-    elif rank_info:
+    if rank_info:
         cap_multiplier = Decimal(str(rank_info['cap']))
+    elif cycle_sales < Decimal('3000'):
+        cap_multiplier = Decimal('0.64')
     else:
         cap_multiplier = Decimal('2.0')  # General rank: 200% when cycle purchases >= $3,000
 
@@ -396,14 +398,13 @@ def process_purchase(member: models.Member, total_cash: float, db: Session, orde
             accum_sales_before = (member.accumulated_sales or Decimal('0.00')) - purchase_amount
             highest_purchase_before = member.highest_purchase or Decimal('0.00')
 
-            if accum_sales_before < Decimal('3000'):
+            rank_info = RANK_REQUIREMENTS.get(member.rank)
+            if rank_info:
+                cap_multiplier = Decimal(str(rank_info['cap']))
+            elif accum_sales_before < Decimal('3000'):
                 cap_multiplier = Decimal('0.64')
             else:
-                rank_info = RANK_REQUIREMENTS.get(member.rank)
-                if rank_info:
-                    cap_multiplier = Decimal(str(rank_info['cap']))
-                else:
-                    cap_multiplier = Decimal('2.0')
+                cap_multiplier = Decimal('2.0')
             
             max_income = personal_purchase * cap_multiplier
             current_cycle_income = member.current_cycle_income or Decimal('0.00')

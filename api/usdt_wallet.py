@@ -1,5 +1,6 @@
 import uuid
 import os
+import json
 import requests
 import threading
 import time
@@ -8,7 +9,7 @@ from decimal import Decimal
 from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Body
+from fastapi import APIRouter, Depends, HTTPException, Body, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -29,6 +30,34 @@ BSC_CHAIN_ID = 56
 # Corporate BEP-20 wallet derived from the same master mnemonic at index 6
 CORPORATE_BEP20_WALLET_INDEX = 6
 CORPORATE_BEP20_WALLET_ADDRESS = "0x1D30e1F7B3E5EC6F061A1B463e0dEe4b12A10174"
+# ── NEW corporate RECEIVE addresses (Trust Wallet) — non-custodial flow ──
+# After the 2026-08-18 theft, all NEW member payments are instructed to these
+# external addresses. The old CORPORATE_* addresses above remain wired to the
+# historical sync/monitoring only and must never be shown for new payments.
+
+# ── Gateway auth (2026-08-23): wallet-backend middleware requires X-Internal-Key ──
+_GATEWAY_KEY = os.getenv("WALLET_API_KEY", "")
+_original_requests_request = requests.request
+
+def _authed_request(method, url, **kwargs):
+    try:
+        if _GATEWAY_KEY and isinstance(url, str) and ("crypto.teloxlife.com" in url or (WALLET_API_URL and WALLET_API_URL in str(url))):
+            _h = dict(kwargs.pop("headers", None) or {})
+            _h.setdefault("X-Internal-Key", _GATEWAY_KEY)
+            kwargs["headers"] = _h
+    except Exception:
+        pass
+    return _original_requests_request(method, url, **kwargs)
+
+requests.request = _authed_request
+requests.get = lambda url, **kw: _authed_request("GET", url, **kw)
+requests.post = lambda url, **kw: _authed_request("POST", url, **kw)
+
+CORPORATE_TRC20_RECEIVE_ADDRESS = "TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE"
+CORPORATE_BEP20_RECEIVE_ADDRESS = "0xf4dfCCe9043DbD0faaab7766D5Dde26274CFc73c"
+# New-mnemonic custodial corporate (gateway index 6) — internal sweeps/payouts.
+_NEW_CORP_TRC20 = "TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE"
+_NEW_CORP_BEP20 = "0xf4dfCCe9043DbD0faaab7766D5Dde26274CFc73c"
 BSCSCAN_TX_URL = "https://bscscan.com/tx/"
 # Minimum on-chain amount worth recording/monitoring. Tiny "dust" transfers
 # (address-poisoning spam, usually a few micro-USDT) are ignored to keep the
@@ -43,6 +72,214 @@ IGNORED_CORPORATE_TX_HASHES = {
 # (possible address-poisoning / dust spam). Legit deposits are >= $100 except
 # fees or fractional parts of a transaction.
 SUSPICIOUS_DEPOSIT_AMOUNT = Decimal("10.00")
+
+# ── Ledger feed sources ──
+# Tronscan (keyless) is used as the corporate-ledger indexer so USDT (TRC-20)
+# and native TRX flows keep being recorded even when TronGrid is unreachable
+# or IP-blocked for this server. An optional TronGrid API key lifts the
+# anonymous-tier IP quota when set.
+TRONSCAN_API = os.getenv("TRONSCAN_API", "https://apilist.tronscanapi.com")
+TRONGRID_API_KEY = os.getenv("TRONGRID_API_KEY", "")
+# Native-coin dust thresholds for the corporate accounting feed.
+MIN_NATIVE_TRX_AMOUNT = Decimal("0.1")      # TRX
+MIN_NATIVE_BNB_AMOUNT = Decimal("0.0001")   # BNB
+# Native BNB block-scan cursor (self-indexed via our BSC RPC; no keyless BSC
+# history API is available).
+_BSC_CORP = CORPORATE_BEP20_WALLET_ADDRESS.lower()
+_BNB_SCAN_CURSOR_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "bnb_native_scan_cursor.json"
+)
+_BNB_FIRST_RUN_BACKFILL_BLOCKS = 20000   # ≈15h at 3s/block
+_BNB_MAX_BLOCKS_PER_PASS = 400           # small steady passes; cursor resumes
+# Rotating public BSC RPC endpoints so a single flaky endpoint (publicnode
+# read-timeouts) cannot stall the corporate BNB ledger scan.
+BSC_RPC_URLS = [
+    "https://bsc.blockrazor.xyz",
+    "https://1rpc.io/bnb",
+    "https://bsc-dataseed.binance.org",
+    "https://bsc-dataseed1.defibit.io",
+    "https://bsc-dataseed1.ninicoin.io",
+    BSC_RPC_URL,
+    "https://bsc-mainnet.public.blastapi.io",
+]
+_bsc_rpc_rotate_idx = 0
+
+
+def _trongrid_headers() -> dict:
+    """Auth headers for TronGrid/Tronscan (empty when no API key is set)."""
+    return {"TRON-PRO-API-KEY": TRONGRID_API_KEY} if TRONGRID_API_KEY else {}
+
+
+def _tx_network(tx) -> str:
+    """Return the network ('BEP-20' or 'TRC-20') for a tx dict.
+
+    Same heuristic as the admin USDT transaction list: the description carries
+    the network tag for on-chain rows; DB rows default to TRC-20.
+    """
+    return "BEP-20" if (tx.get("description") or "").find("BEP-20") != -1 else "TRC-20"
+
+
+# ── USDT maintenance mode ──
+# Toggle: create/remove the flag file — takes effect immediately, no restart.
+USDT_MAINTENANCE_FLAG = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "USDT_MAINTENANCE"
+)
+USDT_MAINTENANCE_MSG = (
+    "We are upgrading the USDT system to serve you better. Deposits, withdrawals "
+    "and USDT-wallet payments are being re-enabled progressively. You can already "
+    "request your new upgraded wallet (TRC-20 or BEP-20) from the Wallet tab — free "
+    "for existing members. Product purchases with Cash Wallet remain fully available. "
+    "Thank you for your patience."
+)
+
+
+def usdt_maintenance_active() -> bool:
+    try:
+        return os.path.exists(USDT_MAINTENANCE_FLAG)
+    except Exception:
+        return False
+
+
+def usdt_maintenance_guard():
+    """Raise 503 when USDT maintenance mode is on. Add at the top of any
+    member-facing USDT money-movement endpoint."""
+    if usdt_maintenance_active():
+        raise HTTPException(status_code=503, detail=USDT_MAINTENANCE_MSG)
+
+
+# ── Gateway (crypto.teloxlife.com) shared-key auth ──
+# The wallet gateway signs on-chain transactions and only accepts calls that
+# carry X-Internal-Key. Patch requests.get/post so every call whose URL points
+# at the gateway automatically includes the key (applies to main.py too, which
+# imports this module). External APIs are untouched.
+
+
+def _fetch_gcp_secret(name: str):
+    """Fetch a secret value from Google Secret Manager using the VM's attached
+    service account (metadata-server token). Returns None when unavailable."""
+    try:
+        tok_r = requests.get(
+            "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+            headers={"Metadata-Flavor": "Google"},
+            timeout=5,
+        )
+        tok = tok_r.json()["access_token"]
+        r = requests.get(
+            f"https://secretmanager.googleapis.com/v1/projects/{GCP_PROJECT_ID}/secrets/{name}/versions/latest:access",
+            headers={"Authorization": f"Bearer {tok}"},
+            timeout=10,
+        )
+        if r.status_code == 200:
+            import base64
+            return base64.b64decode(r.json()["payload"]["data"]).decode()
+        print(f"_fetch_gcp_secret {name}: HTTP {r.status_code}")
+    except Exception as e:
+        print(f"_fetch_gcp_secret {name}: {e}")
+    return None
+
+
+# Custodial secrets are stored in Google Secret Manager (not in .env). They are
+# loaded once at boot into the process environment; .env values (if any) win.
+GCP_PROJECT_ID = "project-531f4102-858f-46b7-863"
+for _secret_env, _secret_name in (
+    # ("MASTER_MNEMONIC", "telox-master-mnemonic"),  # SECURITY: mnemonic must never load on the web tier
+    ("GATEWAY_API_KEY", "telox-gateway-internal-key"),
+):
+    if not os.getenv(_secret_env):
+        _val = _fetch_gcp_secret(_secret_name)
+        if _val:
+            os.environ[_secret_env] = _val
+            print(f"loaded {_secret_env} from Secret Manager")
+
+GATEWAY_API_KEY = os.getenv("GATEWAY_API_KEY", "")
+_orig_requests_get, _orig_requests_post = requests.get, requests.post
+
+
+def _is_gateway_url(url) -> bool:
+    return isinstance(url, str) and url.startswith(WALLET_API_URL)
+
+
+def _with_gw_key(kwargs: dict) -> dict:
+    headers = dict(kwargs.pop("headers", None) or {})
+    headers["X-Internal-Key"] = GATEWAY_API_KEY
+    kwargs["headers"] = headers
+    return kwargs
+
+
+def _patched_requests_get(url, *args, **kwargs):
+    if _is_gateway_url(url) and GATEWAY_API_KEY:
+        kwargs = _with_gw_key(kwargs)
+    return _orig_requests_get(url, *args, **kwargs)
+
+
+def _patched_requests_post(url, *args, **kwargs):
+    if _is_gateway_url(url) and GATEWAY_API_KEY:
+        kwargs = _with_gw_key(kwargs)
+    return _orig_requests_post(url, *args, **kwargs)
+
+
+requests.get = _patched_requests_get
+requests.post = _patched_requests_post
+
+
+def _fetch_trc20_usdt(addr: str) -> list:
+    """Return normalised incoming+outgoing USDT (TRC-20) transfers for a TRON
+    address. Prefers the keyless Tronscan indexer and falls back to TronGrid
+    with the optional API-key header. Returns [] when both are unreachable."""
+    addr = addr or CORPORATE_WALLET_ADDRESS
+    try:
+        resp = requests.get(
+            f"{TRONSCAN_API}/api/token_trc20/transfers",
+            params={
+                "contract_address": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+                "relatedAddress": addr,
+                "limit": "50",
+                "start": "0",
+                "sort": "-timestamp",
+            },
+            headers=_trongrid_headers(),
+            timeout=15,
+        )
+        if resp.status_code == 200 and resp.json().get("token_transfers"):
+            out = []
+            for t in resp.json().get("token_transfers", []):
+                token = t.get("tokenInfo", {})
+                if str(token.get("tokenAbbr", "")).upper() != "USDT":
+                    continue
+                try:
+                    decimals = int(token.get("tokenDecimal") or 6)
+                except Exception:
+                    decimals = 6
+                out.append({
+                    "transaction_id": t.get("transaction_id"),
+                    "from": t.get("from_address") or "",
+                    "to": t.get("to_address") or "",
+                    "value": t.get("quant", "0"),
+                    "token_info": {"symbol": "USDT", "decimals": decimals},
+                })
+            if out:
+                return out
+    except Exception as e:
+        print(f"_fetch_trc20_usdt: Tronscan error: {e}")
+    for attempt in (1, 2):
+        try:
+            resp = requests.get(
+                f"https://api.trongrid.io/v1/accounts/{addr}/transactions/trc20"
+                f"?only_confirmed=true&limit=200",
+                headers=_trongrid_headers(),
+                timeout=12,
+            )
+            if resp.status_code == 429:
+                time.sleep(3)
+                continue
+            if resp.status_code == 200:
+                return resp.json().get("data", [])
+            print(f"_fetch_trc20_usdt: TronGrid HTTP {resp.status_code}")
+            return []
+        except Exception as e:
+            print(f"_fetch_trc20_usdt: TronGrid error: {e}")
+            return []
+    return []
 
 
 def is_suspicious_deposit(t) -> bool:
@@ -68,7 +305,21 @@ INTERNAL_TOTAL_FEE_PCT = INTERNAL_TELOX_FEE_PCT + INTERNAL_CENTER_HEAD_FEE_PCT +
 # Auto-issue wallet minimum cash balance requirement
 MIN_CASH_WALLET_FOR_USDT_WALLET = Decimal("500.00")
 
-# BEP-20 BNB gas setup: charged at wallet issuance when cash balance allows.
+# ── Wallet issuance economics (2026-08-19 redesign, post-incident) ──
+# A fresh custodial wallet costs the member $110 total:
+#   $10 house fee (retained by the company)
+#   $50 native gas funded on-chain to the new wallet (BNB for BEP-20, TRX for TRC-20)
+#   $50 USDT credited to the member's internal crypto ledger
+# Payment is cash-first; the member covers any shortfall with external USDT sent
+# from their registered sender address (matched on-chain by sender). Members who
+# already held a wallet before the incident (old/frozen/retired) get a free
+# re-issue with free gas — incident remediation, never double-charged.
+WALLET_ISSUANCE_TOTAL = Decimal("110.00")        # total member cost for a fresh wallet
+WALLET_ISSUANCE_HOUSE_FEE = Decimal("10.00")     # retained as company revenue
+WALLET_ISSUANCE_GAS_USD = Decimal("50.00")       # native gas funded on-chain (BNB/TRX)
+WALLET_ISSUANCE_USDT_CREDIT = Decimal("50.00")   # credited to member crypto_wallet ledger
+
+# BEP-20 BNB gas setup (legacy auto-issue flow, kept for backward compatibility).
 # $75 is deducted from the member's cash wallet; 10% ($7.50) is the processing fee;
 # $45 is converted to BNB at the live price and sent to the new BEP-20 wallet so
 # the member can pay BSC gas fees to transact USDT (extra margin absorbs BNB swings).
@@ -502,8 +753,10 @@ def sync_paid_invoices_from_gateway(db: Session, member_id: Optional[UUID] = Non
             ).all()
 
         for m in active_members:
-            # Skip corporate wallet address to avoid rate limit / transaction pollution
-            if m.usdt_deposit_address == CORPORATE_WALLET_ADDRESS or m.usdt_derivation_index == CORPORATE_WALLET_INDEX:
+            # Skip corporate wallet addresses (old and new mnemonic) to avoid
+            # rate limit / transaction pollution
+            if (m.usdt_deposit_address in (CORPORATE_WALLET_ADDRESS, _NEW_CORP_TRC20)
+                    or m.usdt_derivation_index == CORPORATE_WALLET_INDEX):
                 continue
 
             # Sleep briefly to avoid 429 errors from TronGrid when syncing multiple accounts
@@ -524,8 +777,10 @@ def sync_paid_invoices_from_gateway(db: Session, member_id: Optional[UUID] = Non
                         if not tx_hash or to_addr != addr:
                             continue
 
-                        # Skip corporate-wallet payouts (payouts already recorded as payout transactions)
-                        if tx.get("from", "") == CORPORATE_WALLET_ADDRESS:
+                        # Skip corporate-wallet payouts (payouts already recorded as payout transactions).
+                        # Covers BOTH corporate wallets: old mnemonic (TRVZ9...) and new (TRNAu...),
+                        # so 2-step withdrawal/sweep funding is never miscredited as a deposit.
+                        if tx.get("from", "") in (CORPORATE_WALLET_ADDRESS, _NEW_CORP_TRC20):
                             continue
 
                         # Verify token is USDT
@@ -599,22 +854,9 @@ def sync_corporate_outgoing_transfers(db: Session):
         return
     _corp_sync_last_run = now
     try:
-        resp = requests.get(
-            f"https://api.trongrid.io/v1/accounts/{CORPORATE_WALLET_ADDRESS}/transactions/trc20"
-            f"?only_confirmed=true&limit=200",
-            timeout=12,
-        )
-        if resp.status_code == 429:
-            _time.sleep(3)
-            resp = requests.get(
-                f"https://api.trongrid.io/v1/accounts/{CORPORATE_WALLET_ADDRESS}/transactions/trc20"
-                f"?only_confirmed=true&limit=200",
-                timeout=12,
-            )
-        if resp.status_code != 200:
-            print(
-                f"sync_corporate_outgoing_transfers: TronGrid HTTP {resp.status_code}"
-            )
+        txs = _fetch_trc20_usdt(CORPORATE_WALLET_ADDRESS)
+        if not txs:
+            print("sync_corporate_outgoing_transfers: no TRC-20 feed available")
             return
         existing_keys = set()
         for h, to_addr, frm_addr, amt in db.query(
@@ -641,7 +883,7 @@ def sync_corporate_outgoing_transfers(db: Session):
             return
         added_out = 0
         added_in = 0
-        for tx in resp.json().get("data", []):
+        for tx in txs:
             token_info = tx.get("token_info", {})
             if token_info.get("symbol", "").upper() != "USDT":
                 continue
@@ -712,10 +954,12 @@ CORPORATE_WALLET_ISSUANCE_FEE = Decimal("110.00")   # amount member must send to
 
 def sync_wallet_issuance_deposits(db: Session):
     """Match incoming USDT transfers to the corporate wallet against pending wallet
-    issuance requests. A member who cannot meet the $100 cash requirement sends
-    $110 USDT from their external wallet to the corporate wallet; the scan matches
-    on the external source address, marks the request DEPOSIT_RECEIVED and records
-    the deposit in the admin USDT activity feed. Throttled to once per minute."""
+    issuance requests. A member who cannot cover the $110 wallet cost from cash
+    sends the SHORTFALL in USDT from their registered external wallet to the
+    corporate wallet; the scan matches on the external source address (sender-
+    address matching — USDT transfers carry no memo field), marks the request
+    DEPOSIT_RECEIVED and records the deposit in the admin USDT activity feed.
+    Throttled to once per minute."""
     import time as _time
     global _issuance_sync_last_run
     now = _time.time()
@@ -728,20 +972,9 @@ def sync_wallet_issuance_deposits(db: Session):
         ).all()
         if not pending:
             return
-        resp = requests.get(
-            f"https://api.trongrid.io/v1/accounts/{CORPORATE_WALLET_ADDRESS}/transactions/trc20"
-            f"?only_confirmed=true&limit=200&to_address={CORPORATE_WALLET_ADDRESS}",
-            timeout=12
-        )
-        if resp.status_code == 429:
-            _time.sleep(3)
-            resp = requests.get(
-                f"https://api.trongrid.io/v1/accounts/{CORPORATE_WALLET_ADDRESS}/transactions/trc20"
-                f"?only_confirmed=true&limit=200&to_address={CORPORATE_WALLET_ADDRESS}",
-                timeout=12
-            )
-        if resp.status_code != 200:
-            print(f"sync_wallet_issuance_deposits: TronGrid HTTP {resp.status_code}")
+        txs = _fetch_trc20_usdt(CORPORATE_TRC20_RECEIVE_ADDRESS)
+        if not txs:
+            print("sync_wallet_issuance_deposits: no TRC-20 feed available")
             return
         used_hashes = set()
         for h in db.query(models.UsdtTransaction.tx_hash).filter(models.UsdtTransaction.tx_hash != None).all():
@@ -749,14 +982,14 @@ def sync_wallet_issuance_deposits(db: Session):
             if h16:
                 used_hashes.add(h16)
         matched = 0
-        for tx in resp.json().get("data", []):
+        for tx in txs:
             token_info = tx.get("token_info", {})
             if token_info.get("symbol", "").upper() != "USDT":
                 continue
             tx_hash = tx.get("transaction_id")
             to_addr = tx.get("to", "")
             from_addr = tx.get("from", "")
-            if not tx_hash or to_addr != CORPORATE_WALLET_ADDRESS or from_addr == CORPORATE_WALLET_ADDRESS:
+            if not tx_hash or to_addr != CORPORATE_TRC20_RECEIVE_ADDRESS or from_addr == CORPORATE_TRC20_RECEIVE_ADDRESS:
                 continue
             if tx_hash[:16] in used_hashes:
                 continue
@@ -766,10 +999,12 @@ def sync_wallet_issuance_deposits(db: Session):
                 amount = Decimal(val_str) / (Decimal("10") ** decimals)
             except Exception:
                 continue
-            if amount < CORPORATE_WALLET_ISSUANCE_FEE:
-                continue
             for req in pending:
                 if req.status == "COMPLETED" or not req.external_from_address:
+                    continue
+                # Expected deposit = shortfall (cash covers the rest of the $110).
+                expected = Decimal(str(req.expected_amount or WALLET_ISSUANCE_TOTAL))
+                if amount < expected:
                     continue
                 if req.external_from_address == from_addr:
                     req.deposit_tx_hash = tx_hash
@@ -781,15 +1016,15 @@ def sync_wallet_issuance_deposits(db: Session):
                         fee=Decimal("0"),
                         status="completed",
                         tx_hash=tx_hash,
-                        to_address=CORPORATE_WALLET_ADDRESS,
+                        to_address=CORPORATE_TRC20_RECEIVE_ADDRESS,
                         from_address=from_addr,
-                        description=f"[WALLET ISSUANCE] {float(amount):.2f} USDT received from external wallet for wallet issuance. $100 credited on approval + $10 corporate setup fee."
+                        description=f"[WALLET ISSUANCE] {float(amount):.2f} USDT (shortfall) received from external wallet for wallet issuance. $50 wallet credit + $50 gas + $10 setup fee."
                     ))
                     db.add(models.Transaction(
                         member_id=req.member_id,
                         tx_type="USDT_DEPOSIT",
                         amount=float(amount),
-                        description=f"USDT wallet issuance payment received from external wallet ({from_addr}). TX: {tx_hash[:16]}..."
+                        description=f"USDT wallet issuance shortfall payment received from external wallet ({from_addr}). TX: {tx_hash[:16]}..."
                     ))
                     db.add(models.Notification(
                         member_id=req.member_id,
@@ -839,13 +1074,17 @@ def auto_complete_pending_wallet_issuances(db: Session):
 
 
 def _auto_issue_wallet_from_cash(db: Session, req):
-    """Issue one pending issuance request by deducting the wallet setup fee from the
-    member's Cash Wallet. Returns True if issued, False if not yet eligible."""
+    """Complete a pending issuance request from the member's Cash Wallet when it
+    has grown to cover the full $110 wallet cost (cash-first rule): deduct $110,
+    credit +$50 to the internal USDT ledger, fund $50 gas on-chain, keep $10
+    house fee, and issue the fresh wallet. Only runs for requests still awaiting
+    the external deposit (no deposit_tx_hash) so an externally-funded issuance
+    is never double-charged. Returns True if issued, False if not yet eligible."""
     member = req.member
     if not member:
         return False
     network = req.network or "TRC-20"
-    required = Decimal(str(req.expected_amount or 110.00))
+    required = WALLET_ISSUANCE_TOTAL
     cash = Decimal(str(member.cash_wallet or 0))
     if cash < required:
         return False
@@ -857,6 +1096,7 @@ def _auto_issue_wallet_from_cash(db: Session, req):
         return False
 
     member.cash_wallet = (cash - required).quantize(Decimal("0.000001"))
+    member.crypto_wallet = (Decimal(str(member.crypto_wallet or 0)) + WALLET_ISSUANCE_USDT_CREDIT).quantize(Decimal("0.000001"))
     if network == "BEP-20":
         member.usdt_bep20_deposit_address = result["address"]
         member.usdt_bep20_wallet_address = result["address"]
@@ -872,27 +1112,35 @@ def _auto_issue_wallet_from_cash(db: Session, req):
     req.issued_address = result["address"]
     req.status = "COMPLETED"
 
-    fee_amt = Decimal(str(req.fee_amount or 10.00))
+    fee_amt = WALLET_ISSUANCE_HOUSE_FEE
+    gas_amt = WALLET_ISSUANCE_GAS_USD
+    credit_amt = WALLET_ISSUANCE_USDT_CREDIT
     db.add(models.Transaction(
         member_id=member.id,
         tx_type="WALLET_ISSUANCE",
         amount=-float(required),
         currency="USD",
-        description=f"USDT ({network}) wallet auto-issued & funded from Cash Wallet: ${float(required):.2f} wallet setup deducted (${float(fee_amt):.2f} corporate setup fee). Address: {result['address']}"
+        description=f"USDT ({network}) wallet auto-issued from Cash Wallet: ${float(required):.2f} = ${float(fee_amt):.2f} fee + ${float(gas_amt):.2f} gas + ${float(credit_amt):.2f} USDT ledger credit. Address: {result['address']}"
     ))
     db.add(models.Notification(
         member_id=member.id,
         title="USDT Wallet Issued (Paid from Cash Wallet)",
-        content=f"Your USDT ({network}) wallet has been issued automatically. ${float(required):.2f} was deducted from your Cash Wallet as the wallet setup fee. Deposit address: {result['address']}"
+        content=f"Your USDT ({network}) wallet has been issued automatically. ${float(required):.2f} was deducted from your Cash Wallet; ${float(credit_amt):.2f} USDT credited to your wallet and ${float(gas_amt):.0f} in {('BNB' if network == 'BEP-20' else 'TRX')} gas funded on-chain. Deposit address: {result['address']}"
     ))
     db.add(models.AdminLog(
         admin_id=member.id,
         target_type="MEMBER",
         target_id=str(member.id),
         action="AUTO_ISSUE_USDT_WALLET",
-        new_value=f"USDT ({network}) wallet auto-issued from Cash Wallet (${float(required):.2f} setup deducted): {result['address']}"
+        new_value=f"USDT ({network}) wallet auto-issued from Cash Wallet (${float(required):.2f} deducted, +${float(credit_amt):.2f} USDT ledger, ${float(gas_amt):.2f} gas, ${float(fee_amt):.2f} fee): {result['address']}"
     ))
     db.commit()
+
+    try:
+        allocate_issuance_gas(member, db, network=network)
+    except Exception as e:
+        print(f"_auto_issue_wallet_from_cash: gas funding failed for {member.email}: {e}")
+
     print(f"_auto_issue_wallet_from_cash: issued {network} wallet for {member.email} (${float(required):.2f} from Cash)")
     return True
 
@@ -900,18 +1148,30 @@ def _auto_issue_wallet_from_cash(db: Session, req):
 # ── BEP-20 (BSC) helpers & sync ──
 
 def _bsc_rpc(method: str, params: list) -> dict:
-    """Call a BSC JSON-RPC method against a public node. Raises on transport/JSON-RPC error."""
-    resp = requests.post(
-        BSC_RPC_URL,
-        json={"jsonrpc": "2.0", "method": method, "params": params, "id": 1},
-        headers={"Content-Type": "application/json"},
-        timeout=15,
-    )
-    resp.raise_for_status()
-    data = resp.json()
-    if "error" in data:
-        raise ValueError(f"BSC RPC {method} error: {data['error']}")
-    return data
+    """Call a BSC JSON-RPC method, rotating across public nodes on failure.
+    403/429 (IP blocks/rate limits) and JSON-RPC errors trigger the next endpoint."""
+    last_err = None
+    for url in BSC_RPC_URLS:
+        try:
+            resp = requests.post(
+                url,
+                json={"jsonrpc": "2.0", "method": method, "params": params, "id": 1},
+                headers={"Content-Type": "application/json"},
+                timeout=15,
+            )
+            if resp.status_code in (401, 403, 429):
+                last_err = f"HTTP {resp.status_code} from {url}"
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            if "error" in data:
+                last_err = ValueError(f"BSC RPC {method} error @ {url}: {data['error']}")
+                continue
+            return data
+        except Exception as exc:
+            last_err = exc
+            continue
+    raise RuntimeError(f"All BSC RPC endpoints failed for {method}: {last_err}")
 
 
 def get_bep20_usdt_balance(address: str):
@@ -1010,6 +1270,74 @@ def allocate_bep20_bnb(member, db):
     }
 
 
+def allocate_issuance_gas(member, db, network: str = "TRC-20", gas_usd: Decimal = None):
+    """Fund native gas on the member's fresh custodial wallet at issuance time.
+
+    Covered by the wallet-issuance economics, so it NEVER charges the member's
+    cash wallet: for new members the gas is part of the $110 they paid; for free
+    re-issues (incident remediation) the company absorbs the $50. TRC-20 wallets
+    receive TRX, BEP-20 wallets receive BNB, each worth `gas_usd` (~$50) at the
+    live price. Raises HTTPException on prerequisite/broadcast failure so the
+    caller can surface the warning without blocking the wallet issuance.
+    """
+    gas_usd = gas_usd or WALLET_ISSUANCE_GAS_USD
+    if network == "BEP-20":
+        if not member.usdt_bep20_deposit_address:
+            raise HTTPException(status_code=400, detail="BEP-20 wallet is not issued yet.")
+        price = Decimal(str(get_bnb_price_usdt()))
+        amount = (gas_usd / price).quantize(Decimal("0.00000001"))
+        url = f"{WALLET_API_URL}/wallet/bep20/send-bnb"
+        from_index = CORPORATE_BEP20_WALLET_INDEX
+        to_address = member.usdt_bep20_deposit_address
+        symbol = "BNB"
+    elif network == "TRC-20":
+        if not member.usdt_deposit_address:
+            raise HTTPException(status_code=400, detail="TRC-20 wallet is not issued yet.")
+        price = Decimal(str(get_trx_price_usdt()))
+        amount = (gas_usd / price).quantize(Decimal("0.000001"))
+        url = f"{WALLET_API_URL}/wallet/send-trx"
+        from_index = CORPORATE_WALLET_INDEX
+        to_address = member.usdt_deposit_address
+        symbol = "TRX"
+    else:
+        raise HTTPException(status_code=400, detail="Invalid network. Choose 'TRC-20' or 'BEP-20'.")
+
+    try:
+        resp = requests.post(
+            url,
+            json={"from_index": from_index, "to_address": to_address, "amount": float(amount)},
+            timeout=60,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to reach gateway to fund {symbol}: {e}")
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"{symbol} gas funding failed on gateway: {resp.text[:200]}")
+
+    db.add(models.AdminLog(
+        admin_id=member.id,
+        target_type="MEMBER",
+        target_id=str(member.id),
+        action="ISSUANCE_GAS_FUND",
+        new_value=f"{network} issuance gas funded free: {float(amount):.6f} {symbol} (≈${float(gas_usd):.2f} @ ${float(price):.2f}) -> {to_address}"
+    ))
+    db.add(models.Notification(
+        member_id=member.id,
+        title=f"{network} Wallet Gas Funded",
+        content=f"Your {network} wallet has been funded with {float(amount):.6f} {symbol} (≈${float(gas_usd):.0f}) for network gas fees so you can transact USDT."
+    ))
+    db.commit()
+
+    return {
+        "success": True,
+        "network": network,
+        "symbol": symbol,
+        "gas_usd_value": float(gas_usd),
+        "price": float(price),
+        "amount": float(amount),
+        "address": to_address,
+    }
+
+
 def _fetch_bep20_transfers_to(address: str, from_block_hex: str = None) -> list:
     """Fetch BEP-20 USDT Transfer logs where the recipient == address.
     Returns list of {tx_hash, from, to, amount(Decimal), block}."""
@@ -1076,7 +1404,7 @@ def sync_bep20_issuance_deposits(db: Session):
                 from_block = hex(max(0, block - 5000))
             except Exception:
                 from_block = "0x1"
-        transfers = _fetch_bep20_transfers_to(CORPORATE_BEP20_WALLET_ADDRESS, from_block)
+        transfers = _fetch_bep20_transfers_to(CORPORATE_BEP20_RECEIVE_ADDRESS, from_block)
 
         used_hashes = set()
         for h in db.query(models.UsdtTransaction.tx_hash).filter(models.UsdtTransaction.tx_hash != None).all():
@@ -1091,12 +1419,14 @@ def sync_bep20_issuance_deposits(db: Session):
             amount = tx["amount"]
             if not tx_hash or tx_hash[:16] in used_hashes:
                 continue
-            if from_addr.lower() == CORPORATE_BEP20_WALLET_ADDRESS.lower():
-                continue
-            if amount < CORPORATE_WALLET_ISSUANCE_FEE:
+            if from_addr.lower() == CORPORATE_BEP20_RECEIVE_ADDRESS.lower():
                 continue
             for req in pending:
                 if req.status == "COMPLETED" or not req.external_from_address:
+                    continue
+                # Expected deposit = shortfall (cash covers the rest of the $110).
+                expected = Decimal(str(req.expected_amount or WALLET_ISSUANCE_TOTAL))
+                if amount < expected:
                     continue
                 if req.external_from_address.lower() == from_addr.lower():
                     req.deposit_tx_hash = tx_hash
@@ -1108,9 +1438,9 @@ def sync_bep20_issuance_deposits(db: Session):
                         fee=Decimal("0"),
                         status="completed",
                         tx_hash=tx_hash,
-                        to_address=CORPORATE_BEP20_WALLET_ADDRESS,
+                        to_address=CORPORATE_BEP20_RECEIVE_ADDRESS,
                         from_address=from_addr,
-                        description=f"[WALLET ISSUANCE BEP-20] {float(amount):.2f} USDT received from external wallet for wallet issuance. $100 credited on approval + $10 corporate setup fee."
+                        description=f"[WALLET ISSUANCE BEP-20] {float(amount):.2f} USDT (shortfall) received from external wallet for wallet issuance. $50 wallet credit + $50 gas + $10 setup fee."
                     ))
                     db.add(models.Transaction(
                         member_id=req.member_id,
@@ -1164,7 +1494,13 @@ def sync_bep20_member_deposits(db: Session):
                 amount = tx["amount"]
                 if not tx_hash or amount < MIN_TRACKED_USDT_AMOUNT:
                     continue
-                if from_addr.lower() == CORPORATE_BEP20_WALLET_ADDRESS.lower():
+                # Money in transit from either corporate wallet (old or new
+                # mnemonic) is NEVER a member deposit — it is 2-step withdrawal
+                # step 1, sweep funding, or issuance. Skip unconditionally.
+                if from_addr.lower() in (
+                    CORPORATE_BEP20_WALLET_ADDRESS.lower(),
+                    _NEW_CORP_BEP20.lower(),
+                ):
                     continue
                 existing = db.query(models.UsdtTransaction).filter(
                     models.UsdtTransaction.tx_hash == tx_hash,
@@ -1355,6 +1691,282 @@ def sync_bep20_corporate_incoming(db: Session):
         print(f"Error syncing BEP-20 corporate incoming transfers: {e}")
 
 
+# ── Native corporate-wallet coin transfers (TRX / BNB) ──
+# USDT (TRC-20/BEP-20) corporate inflows/outflows were already recorded; native
+# TRX and BNB funding (gas refuels, external seeding, swap gas) were NOT, which
+# left the accounting feed incomplete. These syncs add them as tagged
+# external_transfer rows so Admin sees all corporate cash flow, not just USDT.
+_trx_native_corp_sync_last_run = None
+_bnb_native_corp_sync_last_run = None
+_bnb_scan_cursor = None
+_bnb_scan_cursor_lock = threading.Lock()
+
+
+def sync_corporate_trx_native(db: Session):
+    """Record native TRX transfers (in and out) on the corporate TRON wallet as
+    external_transfer rows, using the keyless Tronscan indexer (TronGrid is
+    IP-blocked for this server). Throttled to once per minute."""
+    import time as _time
+    global _trx_native_corp_sync_last_run
+    now = _time.time()
+    if _trx_native_corp_sync_last_run and (now - _trx_native_corp_sync_last_run) < 60:
+        return
+    _trx_native_corp_sync_last_run = now
+    try:
+        resp = requests.get(
+            f"{TRONSCAN_API}/api/transfer",
+            params={
+                "address": CORPORATE_WALLET_ADDRESS,
+                "limit": "50",
+                "start": "0",
+                "sort": "-timestamp",
+            },
+            headers=_trongrid_headers(),
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            print(f"sync_corporate_trx_native: Tronscan HTTP {resp.status_code}")
+            return
+        record_list = resp.json().get("data") or []
+        existing_keys = set()
+        for h, to_addr, frm_addr, amt in db.query(
+            models.UsdtTransaction.tx_hash,
+            models.UsdtTransaction.to_address,
+            models.UsdtTransaction.from_address,
+            models.UsdtTransaction.amount,
+        ).filter(models.UsdtTransaction.tx_hash != None).all():
+            h16 = (h or "")[:16]
+            if not h16:
+                continue
+            try:
+                amt_key = round(float(amt), 6)
+            except Exception:
+                amt_key = None
+            existing_keys.add((h16, (to_addr or "").lower(), (frm_addr or "").lower(), amt_key))
+        operator = db.query(models.Member).filter(
+            models.Member.is_admin == True
+        ).order_by(models.Member.created_at.asc()).first()
+        if not operator:
+            print("sync_corporate_trx_native: no admin member to attribute transfers to")
+            return
+        added_in = added_out = 0
+        corp_l = CORPORATE_WALLET_ADDRESS.lower()
+        for t in record_list:
+            if not t.get("confirmed", True) or t.get("contractRet", "SUCCESS") != "SUCCESS":
+                continue
+            tx_hash = t.get("transactionHash") or t.get("transaction_id")
+            from_addr = t.get("transferFromAddress") or ""
+            to_addr = t.get("transferToAddress") or ""
+            if not tx_hash:
+                continue
+            if tx_hash in IGNORED_CORPORATE_TX_HASHES:
+                continue
+            try:
+                amount = Decimal(str(t.get("amount", "0"))) / Decimal("1000000")
+            except Exception:
+                continue
+            if amount < MIN_NATIVE_TRX_AMOUNT:
+                continue
+            from_l, to_l = from_addr.lower(), to_addr.lower()
+            is_out = from_l == corp_l and to_l != corp_l
+            is_in = to_l == corp_l and from_l != corp_l
+            if not is_out and not is_in:
+                continue
+            try:
+                amt_key = round(float(amount), 6)
+            except Exception:
+                amt_key = None
+            if (tx_hash[:16], to_l, from_l, amt_key) in existing_keys:
+                continue
+            if is_out:
+                desc = f"[EXTERNAL TRANSFER TRX] Corporate wallet TRX sent to {to_addr}"
+                added_out += 1
+            else:
+                desc = f"[CORPORATE INCOMING TRX] {float(amount):.4f} TRX received from {from_addr}"
+                added_in += 1
+            db.add(models.UsdtTransaction(
+                member_id=operator.id,
+                tx_type="external_transfer",
+                amount=amount,
+                fee=Decimal("0"),
+                status="completed",
+                tx_hash=tx_hash,
+                to_address=to_addr,
+                from_address=from_addr,
+                description=desc,
+            ))
+        if added_in or added_out:
+            db.commit()
+            print(f"sync_corporate_trx_native: recorded {added_in} incoming + {added_out} outgoing native TRX transfer(s)")
+    except Exception as e:
+        print(f"Error syncing native TRX corporate transfers: {e}")
+
+
+def _bnb_cursor_blocks():
+    global _bnb_scan_cursor
+    if _bnb_scan_cursor is not None:
+        return _bnb_scan_cursor
+    try:
+        with open(_BNB_SCAN_CURSOR_FILE) as f:
+            _bnb_scan_cursor = int(json.load(f).get("block", 0))
+    except Exception:
+        _bnb_scan_cursor = None
+    return _bnb_scan_cursor
+
+
+def _bnb_save_cursor(block: int):
+    global _bnb_scan_cursor
+    with _bnb_scan_cursor_lock:
+        _bnb_scan_cursor = block
+        try:
+            with open(_BNB_SCAN_CURSOR_FILE, "w") as f:
+                json.dump({"block": block}, f)
+        except Exception as e:
+            print(f"sync_corporate_bnb_native: cursor save error: {e}")
+
+
+def _bsc_rpc_resilient(method: str, params: list) -> dict:
+    """Like _bsc_rpc but rotates through several public BSC endpoints with a
+    short timeout, so one slow/stalled endpoint cannot stop the block scan.
+    Tries every endpoint once (starting from a rotating index); raises only if
+    all of them fail."""
+    global _bsc_rpc_rotate_idx
+    last_err = None
+    n = len(BSC_RPC_URLS)
+    for i in range(n):
+        host = BSC_RPC_URLS[(_bsc_rpc_rotate_idx + i) % n]
+        try:
+            resp = requests.post(
+                host,
+                json={"jsonrpc": "2.0", "method": method, "params": params, "id": 1},
+                headers={"Content-Type": "application/json"},
+                timeout=8,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            if "error" in data:
+                raise ValueError(f"BSC RPC {method} error: {data['error']}")
+            _bsc_rpc_rotate_idx = (_bsc_rpc_rotate_idx + i + 1) % n
+            return data
+        except Exception as e:
+            last_err = e
+            continue
+    raise ValueError(f"all BSC RPC endpoints failed for {method}: {last_err}")
+
+
+def sync_corporate_bnb_native(db: Session):
+    """Record native BNB transfers (in and out) on the corporate BEP-20 wallet.
+    BSC has no keyless per-address history API, so we walk our own BSC RPC
+    blocks from a persisted cursor (resumed after restarts). The first run
+    backfills ~15h; afterwards only new blocks are scanned each pass.
+    Throttled to once per minute."""
+    import time as _time
+    global _bnb_native_corp_sync_last_run
+    now = _time.time()
+    if _bnb_native_corp_sync_last_run and (now - _bnb_native_corp_sync_last_run) < 60:
+        return
+    _bnb_native_corp_sync_last_run = now
+    try:
+        tip_block = int(_bsc_rpc_resilient("eth_blockNumber", [])["result"], 16)
+        cursor = _bnb_cursor_blocks()
+        if cursor is None:
+            start = max(0, tip_block - _BNB_FIRST_RUN_BACKFILL_BLOCKS)
+        else:
+            start = cursor + 1
+        end = tip_block
+        if start > end:
+            return
+        if end - start + 1 > _BNB_MAX_BLOCKS_PER_PASS:
+            end = start + _BNB_MAX_BLOCKS_PER_PASS - 1
+        existing_keys = set()
+        for h, to_addr, frm_addr, amt in db.query(
+            models.UsdtTransaction.tx_hash,
+            models.UsdtTransaction.to_address,
+            models.UsdtTransaction.from_address,
+            models.UsdtTransaction.amount,
+        ).filter(models.UsdtTransaction.tx_hash != None).all():
+            h16 = (h or "")[:16]
+            if not h16:
+                continue
+            try:
+                amt_key = round(float(amt), 6)
+            except Exception:
+                amt_key = None
+            existing_keys.add((h16, (to_addr or "").lower(), (frm_addr or "").lower(), amt_key))
+        operator = db.query(models.Member).filter(
+            models.Member.is_admin == True
+        ).order_by(models.Member.created_at.asc()).first()
+        if not operator:
+            return
+        added_in = added_out = 0
+        pending = 0
+        last_scanned = start - 1
+        scanned = 0
+        for blk in range(start, end + 1):
+            try:
+                block = _bsc_rpc_resilient("eth_getBlockByNumber", [hex(blk), True])
+            except Exception as e:
+                print(f"sync_corporate_bnb_native: RPC failed at block {blk}: {e}")
+                break
+            for tx in (block.get("result", {}) or {}).get("transactions", []):
+                tx_hash = tx.get("hash")
+                from_addr = tx.get("from", "") or ""
+                to_addr = tx.get("to", "") or ""
+                if not tx_hash:
+                    continue
+                try:
+                    amount = Decimal(int(tx.get("value", "0"), 16)) / (Decimal("10") ** 18)
+                except Exception:
+                    continue
+                if amount < MIN_NATIVE_BNB_AMOUNT:
+                    continue
+                from_l, to_l = from_addr.lower(), to_addr.lower()
+                is_out = from_l == _BSC_CORP and to_l != _BSC_CORP
+                is_in = to_l == _BSC_CORP and from_l != _BSC_CORP
+                if not is_out and not is_in:
+                    continue
+                try:
+                    amt_key = round(float(amount), 6)
+                except Exception:
+                    amt_key = None
+                if (tx_hash[:16], to_l, from_l, amt_key) in existing_keys:
+                    continue
+                if is_out:
+                    desc = f"[EXTERNAL TRANSFER BNB BEP-20] Corporate wallet BNB sent to {to_addr}"
+                    added_out += 1
+                else:
+                    desc = f"[CORPORATE INCOMING BNB BEP-20] {float(amount):.6f} BNB received from {from_addr}"
+                    added_in += 1
+                db.add(models.UsdtTransaction(
+                    member_id=operator.id,
+                    tx_type="external_transfer",
+                    amount=amount,
+                    fee=Decimal("0"),
+                    status="completed",
+                    tx_hash=tx_hash,
+                    to_address=to_addr,
+                    from_address=from_addr,
+                    description=desc,
+                ))
+                pending += 1
+                existing_keys.add((tx_hash[:16], to_l, from_l, amt_key))
+            last_scanned = blk
+            scanned += 1
+            if scanned % 200 == 0:
+                if pending:
+                    db.commit()
+                    pending = 0
+                _bnb_save_cursor(last_scanned)
+                _time.sleep(0.02)
+        if pending:
+            db.commit()
+        _bnb_save_cursor(last_scanned)
+        if added_in or added_out:
+            print(f"sync_corporate_bnb_native: recorded {added_in} incoming + {added_out} outgoing native BNB transfer(s), scanned blocks {start}-{last_scanned}")
+    except Exception as e:
+        print(f"Error syncing native BNB corporate transfers: {e}")
+
+
 def _fetch_bep20_transfers_from(address: str, from_block_hex: str = None) -> list:
     """Fetch BEP-20 USDT Transfer logs where the sender == address."""
     from_padded = "0x" + address.lower().replace("0x", "").rjust(64, "0")
@@ -1394,6 +2006,22 @@ def _fetch_bep20_transfers_from(address: str, from_block_hex: str = None) -> lis
 _bep20_sweep_last_run = None
 
 
+def _withdrawal_in_flight(db: Session, member_id) -> bool:
+    """True when this member has a pending/processing 2-step withdrawal whose
+    intermediate hop (corporate -> member custodial wallet) is on-chain right
+    now. Auto-sweeps MUST skip such wallets or they race the withdrawal's
+    second hop and strand the funds back at corporate."""
+    from datetime import datetime, timezone, timedelta
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=30)
+    row = db.query(models.UsdtTransaction).filter(
+        models.UsdtTransaction.member_id == member_id,
+        models.UsdtTransaction.tx_type == "withdrawal",
+        models.UsdtTransaction.status.in_(["pending", "processing"]),
+        models.UsdtTransaction.created_at >= cutoff,
+    ).first()
+    return row is not None
+
+
 def auto_sweep_bep20_large_wallets(db: Session):
     """Sweep member BEP-20 wallets holding >= $500 on-chain USDT into the corporate
     BEP-20 wallet. Corporate BEP-20 wallet must hold BNB gas."""
@@ -1407,6 +2035,9 @@ def auto_sweep_bep20_large_wallets(db: Session):
     members = db.query(models.Member).filter(models.Member.usdt_bep20_derivation_index != None).all()
     for m in members:
         if m.usdt_bep20_derivation_index == CORPORATE_BEP20_WALLET_INDEX or not m.usdt_bep20_deposit_address:
+            continue
+        if _withdrawal_in_flight(db, m.id):
+            print(f"[BSC SWEEP] Skipped {m.email}: withdrawal in flight (2-step hop)")
             continue
         try:
             bal = get_bep20_usdt_balance(m.usdt_bep20_deposit_address)
@@ -1471,6 +2102,9 @@ def auto_sweep_large_wallets(db: Session):
     for m in members:
         if m.usdt_derivation_index == CORPORATE_WALLET_INDEX or not m.usdt_deposit_address:
             continue
+        if _withdrawal_in_flight(db, m.id):
+            print(f"[AUTO SWEEP] Skipped {m.email}: withdrawal in flight (2-step hop)")
+            continue
         try:
             bal = _get_onchain_usdt_balance(m.usdt_deposit_address)
             if bal is not None and bal >= float(AUTO_SWEEP_MIN_BALANCE):
@@ -1491,6 +2125,385 @@ def auto_sweep_large_wallets(db: Session):
         print(f"[AUTO SWEEP] Completed: {swept} wallet(s) swept")
     return swept
 
+_bep_delta_state_path = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "bep20_balance_snapshots.json"
+)
+
+def sync_bep20_balance_deltas(db: Session):
+    """Guaranteed deposit recorder: watch every member BEP-20 address's USDT
+    balance; on any increase, write a UsdtTransaction row (ledger-neutral).
+    Works even when public eth_getLogs endpoints are throttled."""
+    import json as _json
+    try:
+        with open(_bep_delta_state_path) as f:
+            snap = _json.load(f)
+    except Exception:
+        snap = {}
+    members = db.query(models.Member).filter(
+        models.Member.usdt_bep20_deposit_address.isnot(None),
+        models.Member.usdt_bep20_deposit_address != ""
+    ).all()
+    changed = False
+    for m in members:
+        addr = (m.usdt_bep20_deposit_address or "").strip()
+        if not addr.startswith("0x"):
+            continue
+        bal = get_bep20_usdt_balance(addr)
+        if bal is None:
+            continue
+        key = addr.lower()
+        prev = snap.get(key)
+        if prev is not None:
+            try:
+                pb = Decimal(str(prev.get("bal")))
+                if bal > pb + Decimal("0.49"):
+                    delta = (bal - pb).quantize(Decimal("0.01"))
+                    db.add(models.UsdtTransaction(
+                        member_id=m.id,
+                        tx_type="deposit",
+                        amount=float(delta),
+                        fee=0,
+                        status="completed",
+                        tx_hash="",
+                        to_address=addr,
+                        from_address="on-chain",
+                        description=f"[auto-balance-monitor] Incoming BEP-20 USDT detected: +{float(delta):.2f}"
+                    ))
+                    db.commit()
+            except Exception as exc:
+                print(f"[delta] compare failed {addr}: {exc}")
+        snap[key] = {"bal": str(bal)}
+        changed = True
+    if changed:
+        try:
+            with open(_bep_delta_state_path, "w") as f:
+                _json.dump(snap, f)
+        except Exception as exc:
+            print(f"[delta] state save failed: {exc}")
+
+_corp_delta_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "corporate_balance_snapshots.json")
+
+def sync_corporate_balance_deltas(db: Session):
+    # Watch corporate wallets - any increase >= $0.49 recorded as deposit
+    import json as _json
+    try:
+        with open(_corp_delta_path) as f:
+            snap = _json.load(f)
+    except Exception:
+        snap = {}
+    addrs = {
+        CORPORATE_TRC20_RECEIVE_ADDRESS: "TRC-20",
+        CORPORATE_BEP20_RECEIVE_ADDRESS: "BEP-20",
+        CORPORATE_BEP20_WALLET_ADDRESS: "BEP-20",
+    }
+    try:
+        _new_trc = _NEW_CORP_TRC20
+        _new_bep = _NEW_CORP_BEP20
+        if _new_trc: addrs[_new_trc] = "TRC-20"
+        if _new_bep: addrs[_new_bep] = "BEP-20"
+    except Exception:
+        pass
+    changed=False
+    # Corporate deposits arrive with no member attached yet — attribute them to
+    # the operator admin (same pattern as the other corporate syncs). The
+    # member_id column is NOT NULL; writing None here crashed every deposit
+    # insert silently (deposits were detected on-chain but never recorded).
+    operator = db.query(models.Member).filter(
+        models.Member.is_admin == True
+    ).order_by(models.Member.created_at.asc()).first()
+    for addr, net in addrs.items():
+        if not addr: continue
+        bal = _get_onchain_usdt_balance(addr) if net=="TRC-20" else get_bep20_usdt_balance(addr)
+        if bal is None: continue
+        key=addr.lower()
+        prev=snap.get(key)
+        if prev is not None:
+            try:
+                pb=__import__('decimal').Decimal(str(prev.get("bal")))
+                if bal > pb + __import__('decimal').Decimal("0.49"):
+                    delta=(bal-pb).quantize(__import__('decimal').Decimal("0.01"))
+                    # Overlap guard: if the transfer-based order-deposit sync
+                    # already recorded this inflow (real tx_hash within the last
+                    # 30 min), do NOT double-record; just advance the snapshot.
+                    recent = db.query(models.UsdtTransaction).filter(
+                        models.UsdtTransaction.to_address == addr,
+                        models.UsdtTransaction.tx_type == "deposit",
+                        models.UsdtTransaction.tx_hash != "",
+                        models.UsdtTransaction.created_at >= datetime.utcnow() - __import__('datetime').timedelta(minutes=30),
+                    ).all()
+                    already_recorded = any(
+                        abs(float(t.amount) - float(delta)) < 1.0 for t in recent
+                    )
+                    if already_recorded:
+                        snap[key] = {"bal": str(bal)}
+                        changed = True
+                        continue
+                    if operator is None:
+                        raise Exception("no admin member to attribute corporate deposit")
+                    db.add(models.UsdtTransaction(
+                        member_id=operator.id,
+                        tx_type="deposit",
+                        amount=float(delta),
+                        fee=0,
+                        status="completed",
+                        tx_hash="",
+                        to_address=addr,
+                        from_address="external",
+                        description="[corp-balance-monitor] " + net + " corporate incoming +" + str(float(delta))
+                    ))
+                    db.commit()
+            except Exception as exc:
+                print("[corp-delta] "+addr[:10]+": "+str(exc))
+                continue  # do NOT advance the snapshot: retry the delta next pass
+        snap[key]={"bal": str(bal)}
+        changed=True
+    if changed:
+        try:
+            with open(_corp_delta_path,"w") as f: _json.dump(snap,f)
+        except Exception as e:
+            print("[corp-delta] save: "+str(e))
+
+def _explorer_link(net: str, tx_hash: str) -> str:
+    """Public explorer URL for a transaction (BscScan for BEP-20, TronScan for TRC-20)."""
+    if not tx_hash:
+        return ""
+    return f"https://bscscan.com/tx/{tx_hash}" if net == "BEP-20" else f"https://tronscan.org/#/transaction/{tx_hash}"
+
+
+def _send_deposit_notifications(db, member, net: str, amount, tx_hash: str, order=None):
+    """Internal notification + email when a member's USDT deposit is recorded.
+
+    Message: 'We received USDT $X (network). We will process your order right
+    away.' plus the explorer transaction link so the member can verify.
+    """
+    try:
+        link = _explorer_link(net, tx_hash)
+        order_note = " We will process your order right away." if order else " We will verify and process it right away."
+        db.add(models.Notification(
+            member_id=member.id,
+            title="USDT Deposit Received",
+            content=f"We received USDT {float(amount):,.2f} ({net}).{order_note} TX: {link}"
+        ))
+    except Exception as exc:
+        print(f"[deposit-notify] notification failed for {getattr(member, 'email', '?')}: {exc}")
+    try:
+        from email_utils import send_email
+        link = _explorer_link(net, tx_hash)
+        order_line = (
+            f"<p>Your order is being processed right away.</p>" if order
+            else f"<p>We will verify and process it right away.</p>"
+        )
+        html = (
+            "<html><body style='font-family:Arial, sans-serif; line-height:1.6; color:#333;'>"
+            "<div style='max-width:520px; margin:0 auto; padding:20px;'>"
+            f"<h2 style='color:#D4AF37;'>USDT Deposit Received</h2>"
+            f"<p>Dear {member.full_name or member.email},</p>"
+            f"<p>We received <strong>USDT {float(amount):,.2f}</strong> on the {net} network.</p>"
+            f"{order_line}"
+            f"<p>Verify your transaction on the explorer: "
+            f"<a href='{link}' style='color:#D4AF37;'>{link}</a></p>"
+            f"<p>Thank you for choosing TeloxLife.</p>"
+            "<hr style='border:1px solid #eee; margin:20px 0;'>"
+            "<p style='color:#888; font-size:0.8rem;'>TeloxLife | Global Support</p>"
+            "</div></body></html>"
+        )
+        send_email(member.email, "USDT Deposit Received — TeloxLife", html)
+    except Exception as exc:
+        print(f"[deposit-notify] email failed for {getattr(member, 'email', '?')}: {exc}")
+
+
+def _complete_order_with_distributions(db, order, member):
+    """Complete a PENDING order with the same MLM distribution the admin
+    approval endpoint runs (mirror of /api/admin/orders/{id} COMPLETED branch):
+    process_purchase + PURCHASE transaction + New-Money fee transactions and
+    Center-Head credit."""
+    if getattr(order, "status", None) == "COMPLETED":
+        return
+    try:
+        import telox_logic as logic
+    except Exception as exc:
+        print(f"[order-deposits] cannot import telox_logic: {exc}")
+        return
+    order.status = "COMPLETED"
+    logic.process_purchase(member, float(order.total_amount), db, order=order)
+    db.add(models.Transaction(
+        member_id=member.id,
+        order_id=order.id,
+        tx_type='PURCHASE',
+        amount=Decimal(str(order.total_amount)),
+        currency='USD',
+        description=f'Order #{str(order.id)[:8]} - Purchase'
+    ))
+    if order.pay_new_money and order.pay_new_money > 0:
+        NEW_TELOX_PCT = Decimal('0.07')
+        NEW_CENTER_PCT = Decimal('0.03')
+        new_money_val = Decimal(str(order.pay_new_money))
+        db.add(models.Transaction(
+            member_id=member.id, order_id=order.id, tx_type='NEW_MONEY_TELOX_FEE',
+            amount=-new_money_val * NEW_TELOX_PCT,
+            description=f'7% TeloX Fee for New Money portion'
+        ))
+        db.add(models.Transaction(
+            member_id=member.id, order_id=order.id, tx_type='NEW_MONEY_CENTER_FEE',
+            amount=-new_money_val * NEW_CENTER_PCT,
+            description=f'3% Center Fee for New Money portion'
+        ))
+        if getattr(member, "center", None):
+            center_head = db.query(models.Member).filter(
+                func.lower(models.Member.center) == func.lower(member.center),
+                models.Member.is_center_role == True
+            ).first()
+            if center_head:
+                center_fee = new_money_val * NEW_CENTER_PCT
+                center_head.cash_wallet = (center_head.cash_wallet or Decimal('0')) + center_fee
+                center_head.accumulated_income = (center_head.accumulated_income or Decimal('0')) + center_fee
+                db.add(models.Transaction(
+                    member_id=center_head.id, order_id=order.id, tx_type='AGENT_FEE_INCOME',
+                    amount=center_fee,
+                    description=f'Center Operational Cost Income: ${center_fee:.2f} from {member.email} New Money portion ${new_money_val:.2f}'
+                ))
+
+
+_corp_in_deposits_last_run = None
+
+
+def sync_order_deposits(db: Session):
+    """Match incoming USDT transfers to the corporate RECEIVE addresses against
+    pending orders / registered sending addresses, record them as member
+    deposits, notify the member (internal + email with explorer link) and
+    auto-complete the matched order (same MLM distribution as admin approval).
+
+    Identification priority:
+      1. order.external_from_address == from_addr   (captured at checkout)
+      2. member.trc20_address / bep20_address == from_addr  (registered)
+    Unmatched transfers are recorded under the operator admin so nothing is
+    lost from the admin USDT history; Admin assigns them to orders manually.
+    Throttled to once per 90s. Runs before the balance-delta monitor so the
+    delta monitor's overlap guard can suppress double recording."""
+    global _corp_in_deposits_last_run
+    import time as _t
+    now = _t.time()
+    if _corp_in_deposits_last_run and (now - _corp_in_deposits_last_run) < 90:
+        return
+    _corp_in_deposits_last_run = now
+    try:
+        operator = db.query(models.Member).filter(
+            models.Member.is_admin == True
+        ).order_by(models.Member.created_at.asc()).first()
+
+        # 1. Pending orders keyed by external_from_address + members keyed by
+        #    registered sending addresses.
+        order_by_ext_addr = {}
+        for o in db.query(models.Order).filter(models.Order.status == "PENDING").all():
+            if o.external_from_address:
+                order_by_ext_addr.setdefault(str(o.external_from_address).strip().lower(), []).append(o)
+        member_by_trc = {}
+        member_by_bep = {}
+        for m in db.query(models.Member).filter(
+            (models.Member.trc20_address != None) | (models.Member.bep20_address != None)
+        ).all():
+            if m.trc20_address:
+                member_by_trc[str(m.trc20_address).strip().lower()] = m
+            if m.bep20_address:
+                member_by_bep[str(m.bep20_address).strip().lower()] = m
+
+        # 2. Fetch incoming transfers on both corporate receive addresses.
+        transfers = []  # (net, to_addr, from_addr, amount, tx_hash)
+        try:
+            for tx in (_fetch_trc20_usdt(CORPORATE_TRC20_RECEIVE_ADDRESS) or []):
+                if tx.get("to") != CORPORATE_TRC20_RECEIVE_ADDRESS:
+                    continue
+                if tx.get("from") in (CORPORATE_WALLET_ADDRESS, _NEW_CORP_TRC20):
+                    continue
+                if str(tx.get("token_info", {}).get("symbol", "")).upper() != "USDT":
+                    continue
+                try:
+                    amt = Decimal(str(tx.get("value", "0"))) / (Decimal("10") ** int(tx.get("token_info", {}).get("decimals", 6)))
+                except Exception:
+                    continue
+                if amt < MIN_TRACKED_USDT_AMOUNT:
+                    continue
+                transfers.append(("TRC-20", CORPORATE_TRC20_RECEIVE_ADDRESS, tx.get("from", ""), amt, tx.get("transaction_id") or ""))
+        except Exception as exc:
+            print(f"[order-deposits] TRC-20 fetch error: {exc}")
+        try:
+            for tx in _fetch_bep20_transfers_to(CORPORATE_BEP20_RECEIVE_ADDRESS):
+                if tx["from"].lower() in (CORPORATE_BEP20_WALLET_ADDRESS.lower(), _NEW_CORP_BEP20.lower()):
+                    continue
+                if tx["amount"] < MIN_TRACKED_USDT_AMOUNT:
+                    continue
+                transfers.append(("BEP-20", CORPORATE_BEP20_RECEIVE_ADDRESS, tx["from"], tx["amount"], tx["tx_hash"]))
+        except Exception as exc:
+            print(f"[order-deposits] BEP-20 fetch error: {exc}")
+
+        # 3. Record + identify + notify + auto-complete.
+        recorded = 0
+        for net, to_addr, from_addr, amount, tx_hash in transfers:
+            if not tx_hash:
+                continue
+            existing = db.query(models.UsdtTransaction).filter(
+                models.UsdtTransaction.tx_hash == tx_hash
+            ).first()
+            if existing:
+                continue
+            fkey = from_addr.strip().lower()
+            matched_order = None
+            for o in order_by_ext_addr.get(fkey, []):
+                if o.status == "PENDING":
+                    matched_order = o
+                    break
+            member = None
+            if matched_order:
+                member = db.query(models.Member).filter(models.Member.id == matched_order.member_id).first()
+            else:
+                member = member_by_bep.get(fkey) if net == "BEP-20" else member_by_trc.get(fkey)
+            member_id = member.id if member else (operator.id if operator else None)
+            if member_id is None:
+                print("[order-deposits] no member/operator to attribute; skipping")
+                continue
+            order_ref = f" (order {str(matched_order.id)[:8]})" if matched_order else ""
+            db.add(models.UsdtTransaction(
+                member_id=member_id,
+                tx_type="deposit",
+                amount=amount,
+                fee=Decimal("0"),
+                status="completed",
+                tx_hash=tx_hash,
+                to_address=to_addr,
+                from_address=from_addr,
+                description=f"USDT deposit received ({net}): {float(amount):,.2f}{order_ref}"
+            ))
+            auto_completed = False
+            if member:
+                _send_deposit_notifications(db, member, net, amount, tx_hash, order=matched_order)
+                if matched_order and matched_order.total_amount and amount >= Decimal(str(matched_order.total_amount)) - Decimal("0.01"):
+                    _complete_order_with_distributions(db, matched_order, member)
+                    auto_completed = True
+            db.commit()
+            recorded += 1
+            target = "order " + str(matched_order.id)[:8] if matched_order else ("member " + member.telox_id if member else "operator")
+            print(f"[order-deposits] recorded {net} deposit {float(amount):.2f} from {from_addr} -> {target}{' [auto-completed]' if auto_completed else ''}")
+        if recorded:
+            # Let the balance-delta monitor know these inflows are already on
+            # record by advancing its snapshot to the current balances.
+            try:
+                import json as _json
+                with open(_corp_delta_path) as f:
+                    snap = _json.load(f)
+                for addr in (CORPORATE_TRC20_RECEIVE_ADDRESS, CORPORATE_BEP20_RECEIVE_ADDRESS):
+                    if not addr:
+                        continue
+                    bal = _get_onchain_usdt_balance(addr) if addr == CORPORATE_TRC20_RECEIVE_ADDRESS else get_bep20_usdt_balance(addr)
+                    if bal is not None:
+                        snap[addr.lower()] = {"bal": str(bal)}
+                with open(_corp_delta_path, "w") as f:
+                    _json.dump(snap, f)
+            except Exception as exc:
+                print(f"[order-deposits] snapshot advance failed: {exc}")
+    except Exception as exc:
+        print(f"Error syncing order deposits: {exc}")
+
+
 def _background_sync_loop():
     """Background thread that syncs deposits from TronGrid every 2 minutes."""
     global _auto_sweep_last_run, _bep20_sweep_last_run
@@ -1507,15 +2520,24 @@ def _background_sync_loop():
                 sync_bep20_member_deposits(db)
                 sync_bep20_corporate_outgoing(db)
                 sync_bep20_corporate_incoming(db)
+                sync_order_deposits(db)
+                sync_bep20_balance_deltas(db)
+                sync_corporate_balance_deltas(db)
+                # Native corporate coin flows (TRX / BNB) for the accounting feed
+                sync_corporate_trx_native(db)
+                sync_corporate_bnb_native(db)
                 # Auto-issue wallets from Cash when the setup fee can be covered
-                auto_complete_pending_wallet_issuances(db)
+                if not usdt_maintenance_active():
+                    auto_complete_pending_wallet_issuances(db)
                 # Auto-sweep member wallets holding >= $500 (throttled to every 30 min)
                 now = time.time()
-                if not _auto_sweep_last_run or (now - _auto_sweep_last_run) >= AUTO_SWEEP_INTERVAL_SEC:
-                    _auto_sweep_last_run = now
-                    auto_sweep_large_wallets(db)
-                if not _bep20_sweep_last_run or (now - _bep20_sweep_last_run) >= AUTO_SWEEP_INTERVAL_SEC:
-                    auto_sweep_bep20_large_wallets(db)
+                if not usdt_maintenance_active():
+                    if not _auto_sweep_last_run or (now - _auto_sweep_last_run) >= AUTO_SWEEP_INTERVAL_SEC:
+                        _auto_sweep_last_run = now
+                        auto_sweep_large_wallets(db)
+                    if not _bep20_sweep_last_run or (now - _bep20_sweep_last_run) >= AUTO_SWEEP_INTERVAL_SEC:
+                        _bep20_sweep_last_run = now
+                        auto_sweep_bep20_large_wallets(db)
             except Exception as e:
                 print(f"Background USDT sync error: {e}")
             finally:
@@ -1564,6 +2586,7 @@ def _refresh_trongrid_cache():
                 'parameter': parameter,
                 'owner_address': '41a614f803b6fd780986a42c78ec9c7f77e6ded13c'
             },
+            headers=_trongrid_headers(),
             timeout=10
         )
         if resp.status_code == 200:
@@ -1579,7 +2602,7 @@ def _refresh_trongrid_cache():
 
     # 2. Fetch TRX and Staked TRX
     try:
-        resp = requests.get('https://api.trongrid.io/v1/accounts/TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu', timeout=10)
+        resp = requests.get('https://api.trongrid.io/v1/accounts/TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu', headers=_trongrid_headers(), timeout=10)
         if resp.status_code == 200:
             resJson = resp.json()
             if resJson and resJson.get('data') and len(resJson['data']) > 0:
@@ -1606,6 +2629,7 @@ def _refresh_trongrid_cache():
         resp = requests.post(
             'https://api.trongrid.io/wallet/getaccountresource',
             json={'address': '41aa472d80fc0775ee55dbb35c17fcafc595df0e22'},
+            headers=_trongrid_headers(),
             timeout=10
         )
         if resp.status_code == 200:
@@ -1637,12 +2661,12 @@ def _refresh_trongrid_cache():
     print(f"[TronGrid Cache] Refreshed: USDT={float(usdt_balance)}, TRX={float(trx_balance)}, Energy={available_energy}/{energy_limit_val}{' [rate-limited: held last-good]' if error_msg else ''}")
 
 def _trongrid_cache_loop():
-    """Background thread that refreshes TronGrid balances every 30 seconds."""
+    """Background thread that refreshes TronGrid balances every 120 seconds."""
     # Immediate first fetch on startup
     _refresh_trongrid_cache()
     while True:
         try:
-            time.sleep(30)
+            time.sleep(120)
             _refresh_trongrid_cache()
         except Exception as e:
             print(f"[TronGrid Cache] Loop error: {e}")
@@ -1656,7 +2680,7 @@ def start_trongrid_cache():
     _trongrid_refresh_started = True
     t = threading.Thread(target=_trongrid_cache_loop, daemon=True)
     t.start()
-    print("✅ TronGrid balance cache started (refreshes every 30s)")
+    print("✅ TronGrid balance cache started (refreshes every 120s)")
 
 def start_background_sync():
     """Start the background sync thread (called once on app startup)."""
@@ -1707,39 +2731,65 @@ def get_usdt_info(db: Session = Depends(database.get_db), current_user: models.M
     # ── On-chain BEP-20 transfers via BscScan (full history) so the Wallet tab ──
     # ── reflects BEP-20 activity even if it predates the local log cursor. ──
     def _bscscan_tokentx(addr, direction):
+        """BEP-20 USDT transfer history via direct BSC eth_getLogs (Etherscan V1 is dead).
+        Scans the recent window and returns rows shaped like the old BscScan output."""
         try:
-            resp = requests.get(
-                "https://api.bscscan.com/api",
-                params={"module": "account", "action": "tokentx",
-                        "contractaddress": BEP20_USDT_CONTRACT, "address": addr,
-                        "sort": "desc", "offset": "100", "page": "1"},
-                timeout=15,
-            )
-            rows = (resp.json() or {}).get("result") or []
+            topic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+            pad = "0x" + str(addr).lower().replace("0x", "").rjust(64, "0")
+            if direction == "in":
+                topics = [topic, None, pad]
+            else:
+                topics = [topic, pad, None]
+            latest = int(_bsc_rpc("eth_blockNumber", [])["result"], 16)
+            # Free nodes reject wide getLogs ranges — scan in <=10k-block chunks,
+            # newest first, stop once we have enough rows or hit the window cap.
+            CHUNK = 2000
+            MAX_CHUNKS = 12
+            deadline = time.time() + 22
+            out_logs = []
+            hi = latest
+            for _ci in range(MAX_CHUNKS):
+                lo = max(0, hi - CHUNK + 1)
+                try:
+                    params = [{
+                        "fromBlock": hex(lo),
+                        "toBlock": hex(hi),
+                        "address": BEP20_USDT_CONTRACT,
+                        "topics": topics,
+                    }]
+                    out_logs.extend(_bsc_rpc("eth_getLogs", params).get("result") or [])
+                except Exception as ce:
+                    print(f"[tokentx] chunk {lo}-{hi} failed: {ce}")
+                if len(out_logs) >= 100 or lo == 0 or time.time() > deadline:
+                    break
+                time.sleep(0.15)
+                hi = lo - 1
+            logs = out_logs[:60]
             out = []
-            for r in rows:
-                if direction == "in" and str(r.get("to", "")).lower() != addr.lower():
+            for lg in logs:
+                tx_topics = lg.get("topics", [])
+                if len(tx_topics) < 3:
                     continue
-                if direction == "out" and str(r.get("from", "")).lower() != addr.lower():
-                    continue
+                frm = "0x" + tx_topics[1][-40:]
+                to = "0x" + tx_topics[2][-40:]
                 try:
-                    amt = float(r.get("value") or 0) / (10 ** int(r.get("tokenDecimal") or 18))
+                    amt_units = int(lg.get("data", "0x0"), 16)
+                    amt = float(amt_units) / (10 ** BEP20_USDT_DECIMALS)
                 except Exception:
                     continue
-                ts = 0
-                try:
-                    ts = int(r.get("timeStamp") or 0)
-                except Exception:
-                    ts = 0
+                blk = int(lg.get("blockNumber", "0x0"), 16)
+                bts = _bsc_rpc("eth_getBlockByNumber", [lg.get("blockNumber"), False]).get("timestamp")
+                ts = int(bts, 16) if isinstance(bts, str) else int(time.time())
                 out.append({
-                    "tx_hash": r.get("hash"),
-                    "from": r.get("from"),
-                    "to": r.get("to"),
+                    "tx_hash": lg.get("transactionHash", ""),
+                    "from": frm,
+                    "to": to,
                     "amount": amt,
                     "created_at": format_dt(datetime.fromtimestamp(ts, tz=timezone.utc)),
                 })
             return out
-        except Exception:
+        except Exception as exc:
+            print(f"[tokentx] getLogs failed ({direction}): {exc}")
             return []
 
     bep_txs = []
@@ -1797,21 +2847,82 @@ def get_usdt_info(db: Session = Depends(database.get_db), current_user: models.M
         merged.append(tx)
     merged = merged[:50]
 
+    if usdt_maintenance_active():
+        # Redact all balances/addresses/transactions during maintenance.
+        return {
+            "maintenance": True,
+            "maintenance_message": USDT_MAINTENANCE_MSG,
+            "deposit_address": None,
+            "derivation_index": None,
+            "wallet_status": "none",
+            "wallet_network": current_user.usdt_wallet_network or "TRC-20",
+            "balance": None,
+            "total_balance": None,
+            "trc20_balance": None,
+            "bep20_balance": None,
+            "usdt_wallet_address": None,
+            "bep20_deposit_address": None,
+            "bep20_derivation_index": None,
+            "bep20_wallet_status": "none",
+            "bep20_wallet_address": None,
+            "transactions": []
+        }
+
+    # A wallet is "new" (post-incident) if:
+    # 1. It was re-issued via Path B (WALLET_REPLACED transaction exists), OR
+    # 2. Its derivation index is >= 1000 (new re-issue assigns high indices)
+    # Old wallets have derivation indices < 1000 (e.g., 5, 108, etc.)
+    trc20_replaced = db.query(models.Transaction).filter(
+        models.Transaction.member_id == current_user.id,
+        models.Transaction.tx_type == "WALLET_REPLACED",
+        models.Transaction.description.like("%TRC-20%")
+    ).first() is not None
+    
+    bep20_replaced = db.query(models.Transaction).filter(
+        models.Transaction.member_id == current_user.id,
+        models.Transaction.tx_type == "WALLET_REPLACED",
+        models.Transaction.description.like("%BEP-20%")
+    ).first() is not None
+
+    trc20_is_new = trc20_replaced or (current_user.usdt_derivation_index is not None and current_user.usdt_derivation_index >= 1000)
+    bep20_is_new = bep20_replaced or (current_user.usdt_bep20_derivation_index is not None and current_user.usdt_bep20_derivation_index >= 1000)
+
+    # Filter transactions: only show transactions for NEW wallets
+    # Old wallet transactions are archived and should not be shown
+    # Exception: members with registered external wallets (e.g. wcl392700) see their payout history even without a custodial wallet
+    has_external_wallet = bool((current_user.usdt_wallet_address or "").strip() or (current_user.usdt_bep20_wallet_address or "").strip())
+    filtered_transactions = []
+    if trc20_is_new and bep20_is_new:
+        filtered_transactions = merged
+    elif trc20_is_new:
+        filtered_transactions = [tx for tx in merged if _tx_network(tx) != 'BEP-20']
+    elif bep20_is_new:
+        filtered_transactions = [tx for tx in merged if _tx_network(tx) != 'TRC-20']
+    elif has_external_wallet:
+        filtered_transactions = merged
+    else:
+        filtered_transactions = []
+
     return {
-        "deposit_address": current_user.usdt_deposit_address,
-        "derivation_index": current_user.usdt_derivation_index,
-        "wallet_status": current_user.usdt_wallet_status or "none",
+        "maintenance": usdt_maintenance_active(),
+        "maintenance_message": USDT_MAINTENANCE_MSG if usdt_maintenance_active() else None,
+        "deposit_address": current_user.usdt_deposit_address if trc20_is_new else None,
+        "derivation_index": current_user.usdt_derivation_index if trc20_is_new else None,
+        "wallet_status": current_user.usdt_wallet_status or "none" if trc20_is_new else "reissued",
         "wallet_network": current_user.usdt_wallet_network or "TRC-20",
         "balance": float(current_user.crypto_wallet or 0),
         "total_balance": total,
-        "trc20_balance": trc_balance,
-        "bep20_balance": bep_balance,
-        "usdt_wallet_address": current_user.usdt_wallet_address,
-        "bep20_deposit_address": current_user.usdt_bep20_deposit_address,
-        "bep20_derivation_index": current_user.usdt_bep20_derivation_index,
-        "bep20_wallet_status": current_user.usdt_bep20_wallet_status or "none",
-        "bep20_wallet_address": current_user.usdt_bep20_wallet_address,
-        "transactions": merged
+        "trc20_balance": trc_balance if trc20_is_new else 0,
+        "bep20_balance": bep_balance if bep20_is_new else 0,
+        "usdt_wallet_address": current_user.usdt_wallet_address if trc20_is_new else None,
+        "bep20_deposit_address": current_user.usdt_bep20_deposit_address if bep20_is_new else None,
+        "bep20_derivation_index": current_user.usdt_bep20_derivation_index if bep20_is_new else None,
+        "bep20_wallet_status": current_user.usdt_bep20_wallet_status or "none" if bep20_is_new else "reissued",
+        "bep20_wallet_address": current_user.usdt_bep20_wallet_address if bep20_is_new else None,
+        "transactions": filtered_transactions,
+        "trc20_is_new": trc20_is_new,
+        "bep20_is_new": bep20_is_new,
+        "wallets_reissued": trc20_replaced or bep20_replaced
     }
 
 @usdt_router.post("/api/wallet/usdt-withdraw")
@@ -1819,6 +2930,7 @@ def usdt_withdraw(req: dict = Body(...), db: Session = Depends(database.get_db),
     """External withdrawal: send USDT to member's designated external wallet.
     Supports TRC-20 (Tron, T-address) and BEP-20 (BSC, 0x address) destinations.
     Fee: $5 first time, $3 subsequent (flat fee). Minimum USDT balance: $100."""
+    usdt_maintenance_guard()
     amount = Decimal(str(req.get("amount", 0)))
     to_address = req.get("to_address", "").strip()
 
@@ -1934,11 +3046,100 @@ def usdt_withdraw(req: dict = Body(...), db: Session = Depends(database.get_db),
     }
 
 
+@usdt_router.post("/api/wallet/unified-withdraw")
+def unified_withdraw(req: dict = Body(...), db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    """Single tidy entry point for all member payouts.
+
+    destination_type:
+      - "external": on-chain USDT to any TRC-20/BEP-20 address
+      - "member":   on-chain P2P to another TeloX member
+
+    Funding is transparent: the USDT ledger balance is used first; any shortfall
+    is auto-converted from the Cash Wallet at the standard 2% exchange fee and
+    logged as CASH_USDT_EXCHANGE. Funding + payout commit atomically because the
+    underlying handlers perform the single db.commit()."""
+    usdt_maintenance_guard()
+    from decimal import ROUND_UP
+
+    EXCHANGE_FEE_PCT = Decimal("0.02")
+    amount = Decimal(str(req.get("amount", 0)))
+    dest = str(req.get("destination_type", "")).strip().lower()
+    to_address = str(req.get("to_address", "") or "").strip()
+    recipient_identifier = str(req.get("recipient", "") or "").strip()
+
+    if amount < MIN_EXTERNAL_WITHDRAWAL_AMOUNT:
+        raise HTTPException(status_code=400, detail=f"Minimum withdrawal amount is {float(MIN_EXTERNAL_WITHDRAWAL_AMOUNT)} USDT")
+    if getattr(current_user, "is_frozen", False):
+        raise HTTPException(status_code=403, detail="Your account is frozen. Withdrawals are disabled.")
+    try:
+        import logic as _logic
+        if _logic.is_in_probation(current_user, db):
+            raise HTTPException(status_code=403, detail="Account is in 14-day probation period after first purchase. Payouts are disabled.")
+    except HTTPException:
+        raise
+    except Exception:
+        pass  # probation module unavailable in this context; downstream checks still apply
+
+    if dest == "external":
+        if to_address.startswith("0x") and len(to_address) == 42:
+            network = "BEP-20"
+            gas_fee = GAS_FEE_BEP20_USDT
+        elif len(to_address) == 34 and to_address[0] == "T":
+            network = "TRC-20"
+            gas_fee = GAS_FEE_TRC20_USDT
+        else:
+            raise HTTPException(status_code=400, detail="Invalid destination address. Use a TRC-20 address (T...) or BEP-20 address (0x...).")
+        fee = get_external_withdrawal_fee(db, current_user.id)
+        required = amount + fee + gas_fee
+    elif dest == "member":
+        if not recipient_identifier:
+            raise HTTPException(status_code=400, detail="Please specify the recipient (email, TeloX ID, username, or USDT wallet address)")
+        required = (amount * Decimal("1.08")).quantize(Decimal("0.01"))  # amount + 8% internal fees
+    else:
+        raise HTTPException(status_code=400, detail="Unknown destination type")
+
+    crypto_bal = Decimal(str(current_user.crypto_wallet or 0))
+    exchange_amt = Decimal("0")
+    shortfall = required - crypto_bal
+    if shortfall > 0:
+        cash_needed = (shortfall / (Decimal("1") - EXCHANGE_FEE_PCT)).quantize(Decimal("0.01"), rounding=ROUND_UP)
+        cash_bal = Decimal(str(current_user.cash_wallet or 0))
+        if cash_bal < cash_needed:
+            raise HTTPException(
+                status_code=400,
+                detail=(f"Insufficient combined balance. Need {float(required)} USDT total "
+                        f"(have {float(crypto_bal)} USDT + would need ${float(cash_needed)} cash at 2% exchange), "
+                        f"cash available: ${float(cash_bal)}.")
+            )
+        ex_fee = (cash_needed * EXCHANGE_FEE_PCT).quantize(Decimal("0.01"))
+        net_usdt = cash_needed - ex_fee
+        current_user.cash_wallet = (cash_bal - cash_needed).quantize(Decimal("0.01"))
+        current_user.crypto_wallet = (crypto_bal + net_usdt).quantize(Decimal("0.000001"))
+        db.add(models.Transaction(
+            member_id=current_user.id,
+            tx_type="CASH_USDT_EXCHANGE",
+            amount=-float(cash_needed),
+            currency="USD",
+            description=f"Auto cash->USDT funding for unified withdrawal: ${float(cash_needed):.2f} at 2% fee (${float(ex_fee):.2f}) credited {float(net_usdt):.2f} USDT"
+        ))
+        exchange_amt = cash_needed
+    # NOTE: no commit here — usdt_withdraw / usdt_internal_payout commit at the end,
+    # so funding + payout land atomically; any earlier failure rolls back both.
+
+    if dest == "external":
+        result = usdt_withdraw(req={"amount": float(amount), "to_address": to_address}, db=db, current_user=current_user)
+    else:
+        result = usdt_internal_payout(req={"amount": float(amount), "recipient": recipient_identifier}, db=db, current_user=current_user)
+    result["cash_funded"] = float(exchange_amt)
+    return result
+
+
 @usdt_router.post("/api/wallet/usdt-internal-payout")
 def usdt_internal_payout(req: dict = Body(...), db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     """Internal USDT payout: move USDT to another TeloX member's on-chain wallet.
     Fee schedule: 5% to TeloX, 3% to Center Head = 8% total.
     Member must have USDT balance > $100."""
+    usdt_maintenance_guard()
     from sqlalchemy import func as sqfunc
 
     amount = Decimal(str(req.get("amount", 0)))
@@ -1946,6 +3147,9 @@ def usdt_internal_payout(req: dict = Body(...), db: Session = Depends(database.g
 
     if amount <= 0:
         raise HTTPException(status_code=400, detail="Amount must be greater than 0")
+    MIN_INTERNAL_PAYOUT_AMOUNT = Decimal("100")
+    if amount < MIN_INTERNAL_PAYOUT_AMOUNT:
+        raise HTTPException(status_code=400, detail=f"Minimum internal payout amount is {float(MIN_INTERNAL_PAYOUT_AMOUNT)} USDT")
 
     current_balance = Decimal(str(current_user.crypto_wallet or 0))
     if current_balance < Decimal("100"):
@@ -2096,10 +3300,21 @@ def usdt_internal_payout(req: dict = Body(...), db: Session = Depends(database.g
     }
 
 @usdt_router.post("/api/wallet/deposit-webhook")
-def deposit_webhook(req: dict = Body(...), db: Session = Depends(database.get_db)):
+def deposit_webhook(req: dict = Body(...), request: Request = None, db: Session = Depends(database.get_db)):
+    # ── SECURITY (2026-08-18 theft): this endpoint used to be unauthenticated,
+    # letting anyone mint USDT balances for any member (then drain them via
+    # withdrawals). The gateway tx-poller already authenticates with
+    # X-Internal-Key; require it here and verify the tx on-chain before
+    # crediting anything.
+    key = (request.headers.get("X-Internal-Key") or "") if request else ""
+    expected = os.getenv("WALLET_API_KEY", "")
+    if not expected or key != expected:
+        raise HTTPException(status_code=401, detail="Unauthorized")
     tx_hash = req.get("tx_hash", "")
     to_address = req.get("to_address", "")
     amount = Decimal(str(req.get("amount", 0)))
+    if not tx_hash or not to_address or amount <= 0:
+        raise HTTPException(status_code=400, detail="tx_hash, to_address and amount>0 are required")
 
     member = db.query(models.Member).filter(
         models.Member.usdt_deposit_address == to_address
@@ -2113,6 +3328,30 @@ def deposit_webhook(req: dict = Body(...), db: Session = Depends(database.get_db
     ).first()
     if existing:
         return {"success": True, "message": "Already processed"}
+
+    # On-chain verification: the tx must appear in the member's TRC-20 incoming
+    # feed with a value >= the claimed amount.
+    verified = False
+    try:
+        grid_resp = requests.get(
+            f"https://api.trongrid.io/v1/accounts/{to_address}/transactions/trc20?only_confirmed=true&limit=200",
+            headers=_trongrid_headers(),
+            timeout=12,
+        )
+        if grid_resp.status_code == 200:
+            for t in grid_resp.json().get("data", []):
+                if t.get("transaction_id") == tx_hash and t.get("to") == to_address:
+                    try:
+                        val = Decimal(str(t.get("value", "0"))) / (Decimal("10") ** int(t.get("token_info", {}).get("decimals", 6)))
+                        if val >= amount:
+                            verified = True
+                    except Exception:
+                        pass
+                    break
+    except Exception as exc:
+        print(f"[deposit-webhook] verification error: {exc}")
+    if not verified:
+        return {"success": False, "message": "On-chain verification failed: transaction not found or amount mismatch"}
 
     member.crypto_wallet = (Decimal(str(member.crypto_wallet or 0)) + amount).quantize(Decimal("0.000001"))
 
@@ -2188,14 +3427,43 @@ def admin_get_usdt_withdrawals(db: Session = Depends(database.get_db), current_u
 def admin_get_usdt_transactions(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     if not is_admin(current_user):
         raise HTTPException(status_code=403, detail="Unauthorized")
-    # Sync both networks so the admin list is always up to date
-    sync_paid_invoices_from_gateway(db)
-    sync_corporate_outgoing_transfers(db)
-    sync_wallet_issuance_deposits(db)
-    sync_bep20_issuance_deposits(db)
-    sync_bep20_member_deposits(db)
-    sync_bep20_corporate_outgoing(db)
-    sync_bep20_corporate_incoming(db)
+    # Sync both networks so the admin list is always up to date.
+    # These syncs make many external calls (wallet gateway, BscScan, TronGrid)
+    # and can take many minutes when the gateway is unreachable — running them
+    # inline blocked this endpoint (admin modal hung for 10+ minutes).
+    # Run them in a background thread with their own DB session and serve the
+    # listing immediately from DB state.
+    import threading
+
+    def _admin_usdt_sync_background():
+        bg = database.SessionLocal()
+        try:
+            sync_paid_invoices_from_gateway(bg)
+            sync_corporate_outgoing_transfers(bg)
+            sync_wallet_issuance_deposits(bg)
+            sync_bep20_issuance_deposits(bg)
+            sync_bep20_member_deposits(bg)
+            sync_bep20_corporate_outgoing(bg)
+            sync_bep20_corporate_incoming(bg)
+            sync_order_deposits(bg)
+            sync_corporate_trx_native(bg)
+            sync_corporate_bnb_native(bg)
+            bg.commit()
+        except Exception as _sync_err:
+            try:
+                bg.rollback()
+            except Exception:
+                pass
+            print(f"[ADMIN TX SYNC] background sync error: {_sync_err}")
+        finally:
+            bg.close()
+
+    threading.Thread(target=_admin_usdt_sync_background, daemon=True).start()
+    # Operator admin = the default attribution for corporate-receive deposits
+    # that have not been assigned to a member/order yet ("pending" list).
+    _operator = db.query(models.Member).filter(
+        models.Member.is_admin == True
+    ).order_by(models.Member.created_at.asc()).first()
     addr_map = {}
     for m in db.query(models.Member).filter(
         (models.Member.usdt_deposit_address != None)
@@ -2260,6 +3528,15 @@ def admin_get_usdt_transactions(db: Session = Depends(database.get_db), current_
         "created_at": format_dt(t.created_at),
         "from_address": t.from_address,
         "counterparty": counterparty,
+        # Pending = a received deposit not yet assigned to a member (still
+        # attributed to the operator admin). Admin steps through these to
+        # match them to orders in Order Management.
+        "pending": bool(
+            t.tx_type == "deposit"
+            and t.member_id is not None
+            and _operator is not None
+            and t.member_id == _operator.id
+        ),
         })
     return result
 
@@ -2283,13 +3560,14 @@ def admin_get_wallet_issuance_requests(db: Session = Depends(database.get_db), c
         "full_name": r.member.full_name if r.member else "Unknown",
         "status": r.status,
         "network": r.network or "TRC-20",
-        "expected_amount": float(r.expected_amount or 110.00),
-        "credited_amount": float(r.credited_amount or 100.00),
-        "fee_amount": float(r.fee_amount or 10.00),
+        "expected_amount": float(r.expected_amount or WALLET_ISSUANCE_TOTAL),
+        "credited_amount": float(r.credited_amount or WALLET_ISSUANCE_USDT_CREDIT),
+        "fee_amount": float(r.fee_amount or WALLET_ISSUANCE_HOUSE_FEE),
+        "gas_amount": float(WALLET_ISSUANCE_GAS_USD),
         "external_from_address": r.external_from_address,
         "deposit_tx_hash": r.deposit_tx_hash,
         "issued_address": r.issued_address,
-        "corporate_wallet_address": CORPORATE_BEP20_WALLET_ADDRESS if (r.network or "TRC-20") == "BEP-20" else CORPORATE_WALLET_ADDRESS,
+        "corporate_wallet_address": CORPORATE_BEP20_RECEIVE_ADDRESS if (r.network or "TRC-20") == "BEP-20" else CORPORATE_TRC20_RECEIVE_ADDRESS,
         "explorer_url": (
             f"https://bscscan.com/tx/{r.deposit_tx_hash}" if r.deposit_tx_hash and (r.network or "TRC-20") == "BEP-20"
             else f"https://tronscan.org/#/transaction/{r.deposit_tx_hash}" if r.deposit_tx_hash else None
@@ -2438,26 +3716,38 @@ def admin_generate_usdt_wallet(member_id: UUID, db: Session = Depends(database.g
         member.usdt_wallet_network = "TRC-20"
         issued_address = result["address"]
 
-    # Complete external-payment issuance: credit $100 to the member's CASH wallet
-    # ($10 stays in the corporate wallet as the setup fee; the USDT remains on
-    # the corporate wallet — only a cash-wallet credit is given to the member).
+    # Complete external-payment issuance: member pays cash-first — the cash portion
+    # (110 − shortfall) is deducted from Cash Wallet, the shortfall arrived
+    # externally as USDT. Then credit the member's internal USDT ledger (+$50
+    # crypto_wallet); the $50 gas is funded on-chain below; $10 stays as the
+    # house fee. Total member outlay = $110.
     if issuance:
-        credit = Decimal(str(issuance.credited_amount or 100.00))
-        fee_amt = Decimal(str(issuance.fee_amount or 10.00))
-        member.cash_wallet = (Decimal(str(member.cash_wallet or 0)) + credit).quantize(Decimal("0.000001"))
+        credit = Decimal(str(issuance.credited_amount or WALLET_ISSUANCE_USDT_CREDIT))
+        fee_amt = Decimal(str(issuance.fee_amount or WALLET_ISSUANCE_HOUSE_FEE))
+        gas_amt = WALLET_ISSUANCE_GAS_USD
+        shortfall = Decimal(str(issuance.expected_amount or WALLET_ISSUANCE_TOTAL))
+        cash_portion = (WALLET_ISSUANCE_TOTAL - shortfall).quantize(Decimal("0.000001"))
+        cash = Decimal(str(member.cash_wallet or 0))
+        if cash < cash_portion:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Member's Cash Wallet balance (${float(cash):.2f}) is below the cash portion of the wallet-issuance payment (${float(cash_portion):.2f})."
+            )
+        member.cash_wallet = (cash - cash_portion).quantize(Decimal("0.000001"))
+        member.crypto_wallet = (Decimal(str(member.crypto_wallet or 0)) + credit).quantize(Decimal("0.000001"))
         issuance.issued_address = result["address"]
         issuance.status = "COMPLETED"
         db.add(models.Transaction(
             member_id=member.id,
-            tx_type="MANUAL_ADJUSTMENT",
-            amount=float(credit),
+            tx_type="WALLET_ISSUANCE",
+            amount=-float(cash_portion),
             currency="USD",
-            description=f"USDT wallet issuance cash credit: ${float(credit):.2f} credited to Cash Wallet from $110.00 external payment (${float(fee_amt):.2f} corporate setup fee). TX: {(issuance.deposit_tx_hash or '')[:16]}"
+            description=f"USDT wallet issuance: ${float(cash_portion):.2f} cash + ${float(shortfall):.2f} external USDT = $110.00; ${float(credit):.2f} internal USDT ledger + ${float(gas_amt):.2f} gas on-chain + ${float(fee_amt):.2f} house fee. TX: {(issuance.deposit_tx_hash or '')[:16]}"
         ))
         db.add(models.Notification(
             member_id=member.id,
-            title="USDT Wallet Issued & Cash Credited",
-            content=f"Your TeloX USDT ({network}) wallet has been issued. ${float(credit):.2f} has been credited to your Cash Wallet from your ${float(issuance.expected_amount or 110.00):.2f} payment (${float(fee_amt):.2f} corporate setup fee). Deposit address: {result['address']}"
+            title="USDT Wallet Issued & USDT Credited",
+            content=f"Your TeloX USDT ({network}) wallet has been issued. ${float(credit):.2f} was credited to your USDT wallet and ${float(gas_amt):.2f} in {('BNB' if network == 'BEP-20' else 'TRX')} gas was funded on-chain for you to transact. Deposit address: {result['address']}"
         ))
     else:
         db.add(models.Notification(
@@ -2477,42 +3767,39 @@ def admin_generate_usdt_wallet(member_id: UUID, db: Session = Depends(database.g
 
     db.commit()
 
-    # BEP-20 BNB gas setup: deduct $50 from cash ($5 processing fee + $45 BNB)
-    # sent to the new wallet. Runs after issuance so a BNB failure never blocks
-    # the wallet being issued.
-    bnb_result = None
-    if network == "BEP-20":
-        try:
-            bnb_result = allocate_bep20_bnb(member, db)
-        except HTTPException as be:
-            bnb_result = {"success": False, "error": be.detail}
+    # Gas setup: fund native gas on the new wallet (TRX for TRC-20, BNB for BEP-20)
+    # at ~$50 value — covered by the issuance payment, never charged to cash.
+    # Runs after issuance so a gas failure never blocks the wallet being issued.
+    gas_result = None
+    try:
+        gas_result = allocate_issuance_gas(member, db, network=network)
+    except HTTPException as be:
+        gas_result = {"success": False, "error": be.detail}
 
     return {
         "success": True,
         "network": network,
         "address": result["address"],
         "derivation_index": result.get("derivation_index"),
-        "bnb_setup": bnb_result,
+        "gas_setup": gas_result,
         "message": f"USDT ({network}) wallet generated for {member.email}"
     }
 
 def _derive_private_key_hex(derivation_index: int, network: str = "TRC-20") -> str:
-    """Derive private key hex from MASTER_MNEMONIC + BIP44 derivation index.
-    network 'TRC-20' uses Tron (coin 195); 'BEP-20' uses BSC/Ethereum (coin 60)."""
-    mnemonic = os.getenv("MASTER_MNEMONIC")
-    if not mnemonic:
-        raise HTTPException(status_code=500, detail="MASTER_MNEMONIC not configured on server")
-    from bip_utils import Bip39SeedGenerator, Bip44, Bip44Coins, Bip44Changes
-    seed = Bip39SeedGenerator(mnemonic).Generate()
-    coin = Bip44Coins.BINANCE_SMART_CHAIN if network == "BEP-20" else Bip44Coins.TRON
-    bip44_mst = Bip44.FromSeed(seed, coin)
-    key = (bip44_mst
-           .Purpose()
-           .Coin()
-           .Account(0)
-           .Change(Bip44Changes.CHAIN_EXT)
-           .AddressIndex(derivation_index))
-    return key.PrivateKey().Raw().ToHex()
+    """Derive via the isolated wallet-gateway. The master mnemonic never
+    resides on this internet-facing server; all signing material stays on the
+    crypto VM behind X-Internal-Key auth."""
+    import requests as _rq
+    _key = os.getenv("WALLET_API_KEY", "")
+    _r = _rq.post(
+        f"{WALLET_API_URL}/wallet/export-priv",
+        json={"derivation_index": int(derivation_index), "network": network},
+        headers={"X-Internal-Key": _key},
+        timeout=15,
+    )
+    if _r.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"gateway derive failed: {_r.text[:120]}")
+    return _r.json().get("private_key_hex", "")
 
 @usdt_router.get("/api/wallet/export-private-key")
 def export_own_private_key(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
@@ -2611,41 +3898,97 @@ def admin_set_withdrawal_hash(tx_id: UUID, req: dict = Body(...), db: Session = 
 
 @usdt_router.get("/api/admin/corporate-wallet-status")
 def get_corporate_wallet_status(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
-    """Returns corporate wallet status using cached TronGrid values (instant response)
-    plus real-time DB financial totals. TronGrid data refreshes every 30s in background."""
+    """Returns corporate wallet status — segregated RECEIVE vs SEND wallets across
+    both networks (TRC-20 + BEP-20), balances fetched locally-first, plus cached
+    TronGrid gas/energy figures and real-time DB financial totals."""
     if not is_admin(current_user):
         raise HTTPException(status_code=403, detail="Unauthorized")
 
-    # Read cached TronGrid values (non-blocking)
+    # Read cached TronGrid values (non-blocking; for legacy TRX/energy + old corp)
     with _trongrid_cache_lock:
         cached = dict(_trongrid_cache)
 
-    # Calculate database financial totals (fast DB queries)
+    # Local-first balance fetches (graceful: 0.0 on transient error)
+    def _safe_usdt(addr: str, net: str) -> float:
+        try:
+            if not addr:
+                return 0.0
+            v = _get_onchain_usdt_balance(addr) if net == "TRC-20" else get_bep20_usdt_balance(addr)
+            return float(v or 0.0)
+        except Exception as e:
+            print(f"[CORP STATUS] balance fetch failed {net} {addr}: {e}")
+            return 0.0
+
+    trc20_receive_usdt = _safe_usdt(CORPORATE_TRC20_RECEIVE_ADDRESS, "TRC-20")
+    trc20_send_usdt    = _safe_usdt(_NEW_CORP_TRC20, "TRC-20")
+    bep20_receive_usdt = _safe_usdt(CORPORATE_BEP20_RECEIVE_ADDRESS, "BEP-20")
+    bep20_send_usdt    = _safe_usdt(_NEW_CORP_BEP20, "BEP-20")
+    try:
+        bep20_bnb_balance = float(get_bnb_balance(_NEW_CORP_BEP20) or 0.0)
+    except Exception:
+        bep20_bnb_balance = 0.0
+
+    # Aggregate the card total: dedupe when receive==send after rotation (same index)
+    _seen_addrs=set()
+    _total_parts=[]
+    for _addr,_bal in [(CORPORATE_TRC20_RECEIVE_ADDRESS,trc20_receive_usdt), (_NEW_CORP_TRC20,trc20_send_usdt), (CORPORATE_BEP20_RECEIVE_ADDRESS,bep20_receive_usdt), (_NEW_CORP_BEP20,bep20_send_usdt)]:
+        _k=(_addr or "").lower()
+        if _k and _k not in _seen_addrs:
+            _seen_addrs.add(_k)
+            _total_parts.append(_bal)
+    corporate_usdt_total = sum(_total_parts)
+
+    # External-only received total (≥$0.49, DB-recorded deposits to corporate)
+    _corp_addrs_lower=[a.lower() for a in [CORPORATE_TRC20_RECEIVE_ADDRESS, _NEW_CORP_TRC20, CORPORATE_BEP20_RECEIVE_ADDRESS, CORPORATE_BEP20_WALLET_ADDRESS, _NEW_CORP_BEP20] if a]
+    external_usdt_received_total = db.query(func.sum(models.UsdtTransaction.amount)).filter(
+        func.lower(models.UsdtTransaction.to_address).in_(_corp_addrs_lower),
+        models.UsdtTransaction.tx_type.in_(['deposit','external_transfer','internal_receive']),
+        models.UsdtTransaction.status=='completed',
+        models.UsdtTransaction.amount >= Decimal('0.49')
+    ).scalar() or Decimal('0.00')
+
     total_member_cash = db.query(func.sum(models.Member.cash_wallet)).scalar() or Decimal('0.00')
     total_member_crypto = db.query(func.sum(models.Member.crypto_wallet)).scalar() or Decimal('0.00')
-    
+
     payouts_completed = db.query(models.PayoutRequest).filter(models.PayoutRequest.status == 'PAID').all()
     total_payout_fees = Decimal('0.00')
     for p in payouts_completed:
         gross = p.amount / Decimal('0.92')
         total_payout_fees += (gross - p.amount)
-        
+
     total_withdrawal_fees = db.query(func.sum(models.UsdtTransaction.fee)).filter(
         models.UsdtTransaction.tx_type == 'withdrawal',
         models.UsdtTransaction.status == 'completed'
     ).scalar() or Decimal('0.00')
-    
+
     return {
-        "usdt_balance": cached["usdt_balance"],
+        "corporate_usdt_total": corporate_usdt_total,
+        "external_usdt_received_total": float(external_usdt_received_total),
+        # TRC-20 (RECEIVE = member-deposit / Trust Wallet; SEND = custodial)
+        "trc20_receive_usdt": trc20_receive_usdt,
+        "trc20_receive_address": CORPORATE_TRC20_RECEIVE_ADDRESS,
+        "trc20_send_usdt": trc20_send_usdt,
+        "trc20_send_address": _NEW_CORP_TRC20,
+        # BEP-20 (RECEIVE = member-deposit; SEND = custodial)
+        "bep20_receive_usdt": bep20_receive_usdt,
+        "bep20_receive_address": CORPORATE_BEP20_RECEIVE_ADDRESS,
+        "bep20_send_usdt": bep20_send_usdt,
+        "bep20_send_address": _NEW_CORP_BEP20,
+        "bep20_bnb_balance": bep20_bnb_balance,
+        # Legacy/archived old corporate (drained/archived post-incident)
+        "legacy_corp_trc20_usdt": cached["usdt_balance"],
+        "legacy_corp_trc20_address": CORPORATE_WALLET_ADDRESS,
+        "legacy_corp_bep20_usdt": float(get_bep20_usdt_balance(CORPORATE_BEP20_WALLET_ADDRESS) or 0),
+        "legacy_corp_bep20_address": CORPORATE_BEP20_WALLET_ADDRESS,
+        # Gas / energy (TronGrid-cached)
+        "usdt_balance": corporate_usdt_total,
         "trx_balance": cached["trx_balance"],
         "staked_energy_trx": cached["staked_energy_trx"],
         "available_energy": cached["available_energy"],
         "energy_limit": cached["energy_limit"],
-        "bep20_usdt_balance": float(get_bep20_usdt_balance(CORPORATE_BEP20_WALLET_ADDRESS) or 0),
-        "bep20_bnb_balance": float(get_bnb_balance(CORPORATE_BEP20_WALLET_ADDRESS) or 0),
         "bnb_price": get_bnb_price_usdt(),
         "trx_price": get_trx_price_usdt(),
-        "bep20_wallet_address": CORPORATE_BEP20_WALLET_ADDRESS,
+        "bep20_wallet_address": _NEW_CORP_BEP20,
         "total_member_cash": float(total_member_cash),
         "total_member_crypto": float(total_member_crypto),
         "total_payout_fees": float(total_payout_fees),
@@ -2667,7 +4010,7 @@ def admin_refuel_bnb(req: dict = Body(...), current_user: models.Member = Depend
     from a sibling custodial wallet (default: json4rest personal BEP-20 wallet,
     derivation index 108). Reliable where the DEX router swap cannot execute.
     dry_run=true returns a live preview without broadcasting."""
-    if current_user.email not in REFUEL_ADMIN_EMAILS:
+    if not is_admin(current_user):
         raise HTTPException(status_code=403, detail="Unauthorized")
     target_bnb = float(req.get("target_bnb", 0.05))
     source_index = req.get("source_index")
@@ -2722,7 +4065,7 @@ def admin_refuel_bnb(req: dict = Body(...), current_user: models.Member = Depend
 
 @usdt_router.post("/api/admin/sweep-all")
 def admin_sweep_all(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
-    if current_user.email not in ["admin@intellibourne.com", "branfordross@gmail.com", "usazeus1@gmail.com", "admin@teloxlife.com"]:
+    if not is_admin(current_user):
         raise HTTPException(status_code=403, detail="Unauthorized")
         
     members = db.query(models.Member).filter(models.Member.usdt_derivation_index != None).all()

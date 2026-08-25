@@ -145,6 +145,7 @@ class Order(Base):
 
     # Payment Breakdown Fields
     pay_new_money = Column(Numeric(15, 2), default=0.00)
+    external_from_address = Column(String(100), nullable=True)
     pay_cash_wallet = Column(Numeric(15, 2), default=0.00)
     pay_usdt_wallet = Column(Numeric(15, 2), default=0.00)
     fee_new_money = Column(Numeric(15, 2), default=0.00)

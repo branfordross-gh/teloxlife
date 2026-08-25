@@ -15,9 +15,7 @@ window.renderAdmin = async (c) => {
         <div id="admin-action-required"></div>
 
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:20px;">
-            <button onclick="showAdminList('coin_airdrop')" class="btn-primary" style="padding:12px 20px; background:linear-gradient(90deg,var(--accent-gold),#ffaa00); color:#000; font-weight:800; font-size:0.85rem; border:none; border-radius:8px; cursor:pointer; box-shadow:0 4px 15px rgba(255,165,0,0.3);">
-                🚀 ${isKo ? '코인 에어드랍 이벤트 실행' : 'Start Coin Airdrop Event'}
-            </button>
+            <button onclick="showAdminList('coin_airdrop')" class="btn-primary" style="padding:12px 20px; background:linear-gradient(90deg,var(--accent-gold),#ffaa00); color:#000; font-weight:800; font-size:0.85rem; border:none; border-radius:8px; cursor:pointer; box-shadow:0 4px 15px rgba(255,165,0,0.3);">${_a(['🪙 코인 에어드랍 이벤트', '🪙 Coin Airdrop Event'])}</button>
         </div>
 
         <div class="balance-grid" style="margin-bottom:20px;">
@@ -80,19 +78,26 @@ window.renderAdmin = async (c) => {
             </div>
         </div>
 
+
+
         <div class="balance-card" onclick="showAdminList('usdt_transactions')" style="cursor:pointer; border:1px solid rgba(212,175,55,0.35); background:linear-gradient(135deg, rgba(212,175,55,0.08) 0%, rgba(0,0,0,0) 100%); width:100%; position:relative; margin-bottom:20px;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
                 <div class="balance-label">${_a(['🏢 회사 USDT 총 잔액', '🏢 Corporate USDT Total'])}</div>
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
                     <span id="gas-status-mini" style="cursor:pointer; white-space:nowrap;" onclick="event.stopPropagation(); showGasWarningModal()"></span>
                     <button class="btn-outline" style="padding:3px 8px; font-size:0.62rem; border-radius:4px; cursor:pointer; white-space:nowrap; border-color:rgba(212,175,55,0.3);" onclick="event.stopPropagation(); if(window.refreshCorporateBalances) { this.disabled = true; const t = this; t.innerHTML = '⏳ ...'; window.refreshCorporateBalances().finally(() => { t.disabled = false; t.innerHTML = '🔄 ' + ('${isKo}' === 'true' ? '갱신' : 'Refresh'); }); }">🔄 ${isKo ? '갱신' : 'Refresh'}</button>
+                    <button class="btn-primary" style="padding:3px 10px; font-size:0.62rem; background:linear-gradient(90deg,#ffaa00,#f59e0b); color:#000; font-weight:800; border:none; border-radius:4px; cursor:pointer; white-space:nowrap; box-shadow:0 2px 6px rgba(255,165,0,0.35);" onclick="event.stopPropagation(); showAdminList('usdt_transactions')">💳 ${_a(['발급 요청', 'Issuance Requests'])}</button>
                     <button class="btn-primary" style="padding:3px 10px; font-size:0.62rem; background:linear-gradient(90deg,#ffaa00,#f59e0b); color:#000; font-weight:800; border:none; border-radius:4px; cursor:pointer; white-space:nowrap; box-shadow:0 2px 6px rgba(255,165,0,0.35);" onclick="event.stopPropagation(); adminSweepAll()">🧹 Sweep</button>
                 </div>
             </div>
             <div class="balance-value" style="color:var(--accent-gold); font-size:1.8rem; font-weight:800;" id="corporate-usdt-total-val">-- USDT</div>
             <div style="display:flex; gap:16px; margin-top:8px; flex-wrap:wrap;">
-                <span style="font-size:1rem; font-weight:800; color:#c78b4a;">🟫 ${_a(['TRC-20', 'TRC-20'])}: $<span id="corp-trc-usdt-val">--</span></span>
-                <span style="font-size:1rem; font-weight:800; color:#F0B90B;">🟨 ${_a(['BEP-20', 'BEP-20'])}: $<span id="corp-bep-usdt-val">--</span></span>
+                <span style="font-size:1rem; font-weight:800; color:#c78b4a;">🟫 ${_a(['TRC-20', 'TRC-20'])} (${_a(['입금', 'RECEIVE'])}): $<span id="corp-trc-usdt-val">--</span></span>
+                <span style="font-size:1rem; font-weight:800; color:#F0B90B;">🟨 ${_a(['BEP-20', 'BEP-20'])} (${_a(['입금', 'RECEIVE'])}): $<span id="corp-bep-usdt-val">--</span></span>
+            </div>
+            <div style="display:flex; gap:16px; margin-top:4px; flex-wrap:wrap; font-size:0.8rem; font-weight:700;">
+                <span style="color:#c78b4a;">${_a(['즉시송금', 'SEND'])} (TRC-20): $<span id="corp-trc-send-val" style="color:#c78b4a;">--</span></span>
+                <span style="color:#F0B90B;">${_a(['즉시송금', 'SEND'])} (BEP-20): $<span id="corp-bep-send-val" style="color:#F0B90B;">--</span></span>
             </div>
             <div style="display:flex; gap:10px; margin-top:6px; align-items:center; flex-wrap:wrap; font-size:0.75rem; font-weight:700;">
                 <span style="color:var(--text-secondary); cursor:pointer;" id="corp-trx-mini" onclick="event.stopPropagation(); showGasWarningModal()">⛽ TRX: --</span>
@@ -307,11 +312,16 @@ window.renderAdmin = async (c) => {
                 const resp = await fetch('/api/admin/corporate-wallet-status', { method: 'GET', headers: { 'Authorization': 'Bearer ' + state.token } });
                 if (resp.ok) {
                     const data = await resp.json();
-                    const trc = data.usdt_balance || 0;
-                    const bep = data.bep20_usdt_balance || 0;
-                    _txt('corporate-usdt-total-val', fmtBal(trc + bep) + ' USDT');
+                    const trc = data.trc20_receive_usdt || 0;
+                    const bep = data.bep20_receive_usdt || 0;
+                    const total = data.corporate_usdt_total || 0;
+                    _txt('corporate-usdt-total-val', fmtBal(total) + ' USDT');
                     _txt('corp-trc-usdt-val', fmtBal(trc));
                     _txt('corp-bep-usdt-val', fmtBal(bep));
+                    const trcSend = document.getElementById('corp-trc-send-val');
+                    const bepSend = document.getElementById('corp-bep-send-val');
+                    if (trcSend) trcSend.textContent = fmtBal(data.trc20_send_usdt || 0);
+                    if (bepSend) bepSend.textContent = fmtBal(data.bep20_send_usdt || 0);
                     const trxEl = document.getElementById('corp-trx-mini');
                     const bnbEl = document.getElementById('corp-bnb-mini');
                     const trx = data.trx_balance || 0;
@@ -460,12 +470,12 @@ window.showGasWarningModal = async function () {
                         </tr>
                         <tr style="border-bottom:1px solid var(--border-light);">
                             <td style="padding:7px; color:#c78b4a; font-weight:700; white-space:nowrap;">TRON</td>
-                            <td style="padding:7px;"><code style="font-family:monospace; font-size:0.68rem; word-break:break-all;">TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu</code> <button class="icon-btn" style="padding:1px 5px; font-size:0.6rem; cursor:pointer;" onclick="copyText(\'TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu\')">📋</button></td>
+                            <td style="padding:7px;"><code style="font-family:monospace; font-size:0.68rem; word-break:break-all;">TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE</code> <button class="icon-btn" style="padding:1px 5px; font-size:0.6rem; cursor:pointer;" onclick="copyText(\'TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE\')">📋</button></td>
                             <td style="padding:7px; font-weight:700;">${_a(['스테이킹 15,000 + 잔액 5,000', 'Stake 15K + hold 5K'])}</td>
                         </tr>
                         <tr>
                             <td style="padding:7px; color:#F0B90B; font-weight:700; white-space:nowrap;">BSC</td>
-                            <td style="padding:7px;"><code style="font-family:monospace; font-size:0.68rem; word-break:break-all;">0x1D30e1F7B3E5EC6F061A1B463e0dEe4b12A10174</code> <button class="icon-btn" style="padding:1px 5px; font-size:0.6rem; cursor:pointer;" onclick="copyText(\'0x1D30e1F7B3E5EC6F061A1B463e0dEe4b12A10174\')">📋</button></td>
+                            <td style="padding:7px;"><code style="font-family:monospace; font-size:0.68rem; word-break:break-all;">0xf4dfCCe9043DbD0faaab7766D5Dde26274CFc73c</code> <button class="icon-btn" style="padding:1px 5px; font-size:0.6rem; cursor:pointer;" onclick="copyText(\'0xf4dfCCe9043DbD0faaab7766D5Dde26274CFc73c\')">📋</button></td>
                             <td style="padding:7px; font-weight:700;">${_a(['최소 1 BNB, 발급 전 6 BNB', 'Min 1 BNB, 6 BNB before issuances'])}</td>
                         </tr>
                     </table>
@@ -487,7 +497,7 @@ window.showGasWarningModal = async function () {
                         <button class="btn-outline" style="padding:7px 10px; font-size:0.72rem;" onclick="setRefuelAmount(0.20)">0.20 BNB</button>
                     </div>
                     <div id="refuel-quote" style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:8px;">${_a(['목표 BNB 잔액을 입력하면 현재 회사 BNB와 부족분을 표시합니다.', 'Enter the target BNB balance to preview the corporate shortfall.'])}</div>
-                    <button class="btn-primary" style="width:100%; padding:10px; background:linear-gradient(135deg,#F0B90B,#c78b4a); color:black; font-weight:800;" onclick="doRefuelBnb()">🛢️ ${_a(['BNB 충전하기 (이동 실행)', 'Refuel BNB (Transfer)'])}</button>
+                    <button class="btn-primary" style="width:100%; padding:10px; background:linear-gradient(135deg,#F0B90B,#c78b4a); color:black; font-weight:800;" id="refuel-bnb-btn" onclick="return doRefuelBnb(this)">🛢️ ${_a(['BNB 충전하기 (이동 실행)', 'Refuel BNB (Transfer)'])}</button>
                     <div id="refuel-result" style="margin-top:8px;"></div>
                 </div>
 
@@ -534,16 +544,19 @@ window.refuelBnbQuote = async function () {
     }
 };
 
-window.doRefuelBnb = async function () {
+window.doRefuelBnb = async function (btn) {
+    if (window._refuelBnbInFlight) return false;
     const el = document.getElementById('refuel-usdt-input');
     const res = document.getElementById('refuel-result');
-    if (!el || !res) return;
+    if (!el || !res) return false;
     const amt = parseFloat(el.value);
     if (!amt || amt <= 0) { showToast((state.currentLang === 'ko' ? '유효한 BNB 목표 잔액을 입력하세요' : 'Enter a valid target BNB balance'), 'error'); return; }
     const isKo = state.currentLang === 'ko';
     if (!confirm(isKo
         ? ('회사 BEP-20 지갑의 BNB를 목표 ' + amt + ' BNB로 채우기 위해 형제 지갑(기본 108)에서 이동을 실행하시겠습니까? 실제 블록체인 거래가 즉시 실행됩니다.')
         : ('Refuel the corporate BSC wallet to a target of ' + amt + ' BNB by moving from a sibling wallet (default 108)? This broadcasts a real on-chain transfer.'))) return;
+    window._refuelBnbInFlight = true;
+    if (btn) { btn.disabled = true; btn.style.opacity = '0.55'; btn.dataset._orig = btn.innerHTML; btn.innerHTML = (isKo ? '실행 중...' : 'Processing...'); }
     res.innerHTML = '<span style="color:var(--text-secondary);">⏳ ' + (isKo ? '충전 실행 중... (최대 1~2분)' : 'Refueling... (up to 1–2 min)') + '</span>';
     try {
         const r = await apiCall('/api/admin/usdt/refuel-bnb', 'POST', { target_bnb: amt });
@@ -562,6 +575,9 @@ window.doRefuelBnb = async function () {
         if (window.refreshCorporateBalances) { window.refreshCorporateBalances(); setTimeout(() => { window.refreshCorporateBalances(); }, 8000); }
     } catch (e) {
         res.innerHTML = '<span style="color:var(--accent-red); font-weight:800;">✗ ' + (isKo ? '충전 실패' : 'Refuel failed') + '</span> <span style="font-size:0.7rem;">' + (e.message || e) + '</span>';
+    } finally {
+        window._refuelBnbInFlight = false;
+        if (btn) { btn.disabled = false; btn.style.opacity = ''; btn.innerHTML = btn.dataset._orig || btn.innerHTML; }
     }
 };
 
@@ -641,7 +657,7 @@ window.showAdminList = async function (type) {
                             ${u.is_center_role ? '<span style="font-size:0.6rem; background:rgba(255,215,0,0.2); color:var(--accent-gold); padding:1px 4px; border-radius:4px; margin-right:4px;">Center Head</span>' : ''}
                             ${u.is_branch_role ? '<span style="font-size:0.6rem; background:rgba(59,130,246,0.2); color:#3b82f6; padding:1px 4px; border-radius:4px; margin-right:4px;">Branch Head</span>' : ''}
                             ${u.usdt_wallet_status === 'REQUESTED' || u.usdt_bep20_wallet_status === 'REQUESTED' ? `<span style="font-size:0.6rem; background:rgba(239,68,68,0.15); color:var(--accent-red); padding:1px 4px; border-radius:4px; border:1px solid rgba(239,68,68,0.3); font-weight:bold;">USDT Wallet Requested</span>` : ''}
-                            ${u.issuance_status === 'DEPOSIT_RECEIVED' ? `<span style="font-size:0.6rem; background:rgba(34,197,94,0.15); color:var(--accent-green); padding:1px 4px; border-radius:4px; border:1px solid rgba(34,197,94,0.3); font-weight:bold;">$110 Deposit Received${u.issuance_deposit_tx ? ' ✓' : ''}</span>` : (u.issuance_status === 'PENDING_DEPOSIT' ? `<span style="font-size:0.6rem; background:rgba(255,183,77,0.15); color:var(--accent-gold); padding:1px 4px; border-radius:4px; border:1px solid rgba(255,183,77,0.3); font-weight:bold;">Waiting for $110 Deposit</span>` : '')}
+                            ${u.issuance_status === 'DEPOSIT_RECEIVED' ? `<span style="font-size:0.6rem; background:rgba(34,197,94,0.15); color:var(--accent-green); padding:1px 4px; border-radius:4px; border:1px solid rgba(34,197,94,0.3); font-weight:bold;">Shortfall Received ($${fmt(u.issuance_expected_amount)})${u.issuance_deposit_tx ? ' ✓' : ''}</span>` : (u.issuance_status === 'PENDING_DEPOSIT' ? `<span style="font-size:0.6rem; background:rgba(255,183,77,0.15); color:var(--accent-gold); padding:1px 4px; border-radius:4px; border:1px solid rgba(255,183,77,0.3); font-weight:bold;">Waiting Shortfall $${fmt(u.issuance_expected_amount)}</span>` : '')}
                             ${u.is_frozen ? '<span style="font-size:0.6rem; background:rgba(100,149,237,0.15); color:#6495ed; padding:1px 4px; border-radius:4px; border:1px solid rgba(100,149,237,0.3); font-weight:bold; margin-left:4px;">🧊 FROZEN</span>' : ''}
                         </td>
                         <td style="padding:8px;"><span style="color:${uColor}; font-size:0.7rem; border:1px solid ${uColor}; padding:2px 4px; border-radius:4px;">${u.status.toUpperCase()}</span></td>
@@ -817,22 +833,51 @@ window.showAdminList = async function (type) {
                 });
             }
             
-            const starCount = Array.isArray(data) ? data.filter(u => ['1 Star', '2 Star', '3 Star'].includes(u.rank)).length : 0;
-            const directorCount = Array.isArray(data) ? data.filter(u => ['Director', 'Master', 'Globalist'].includes(u.rank)).length : 0;
+            const rankCounts = {
+                '1 Star': Array.isArray(data) ? data.filter(u => u.rank === '1 Star').length : 0,
+                '2 Star': Array.isArray(data) ? data.filter(u => u.rank === '2 Star').length : 0,
+                '3 Star': Array.isArray(data) ? data.filter(u => u.rank === '3 Star').length : 0,
+                'Director': Array.isArray(data) ? data.filter(u => u.rank === 'Director').length : 0,
+                'Master': Array.isArray(data) ? data.filter(u => u.rank === 'Master').length : 0,
+                'Globalist': Array.isArray(data) ? data.filter(u => u.rank === 'Globalist').length : 0
+            };
             
             let summaryHtml = `
-                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-bottom:20px; background:rgba(255,255,255,0.02); padding:15px; border-radius:10px; border:1px solid var(--border-light);">
-                    <div style="text-align:center; padding:10px; border-right: 1px solid var(--border-light);">
-                        <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? '⭐ 총 우수 직급자' : '⭐ Total High Rankers'}</div>
-                        <div style="font-size:1.2rem; font-weight:800; color:var(--accent-gold);">${Array.isArray(data) ? data.length : 0}</div>
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin-bottom:20px; background:rgba(255,255,255,0.02); padding:15px; border-radius:10px; border:1px solid var(--border-light);">
+                    <div style="text-align:center; padding:12px; border-right: 1px solid var(--border-light); background:rgba(100,200,255,0.1); border-radius:8px;">
+                        <div style="font-size:1.5rem; margin-bottom:4px;">🏆</div>
+                        <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? '총 우수 직급자' : 'Total High Rankers'}</div>
+                        <div style="font-size:1.2rem; font-weight:800; color:#64b5f6;">${Array.isArray(data) ? data.length : 0}</div>
+                    </div>
+                    <div style="text-align:center; padding:10px; border-right: 1px solid var(--border-light); background:rgba(255,215,0,0.1); border-radius:8px;">
+                        <div style="font-size:1.5rem; margin-bottom:4px;">⭐</div>
+                        <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? '1 Star' : '1 Star'}</div>
+                        <div style="font-size:1.2rem; font-weight:800; color:#ffd700;">${rankCounts['1 Star']}</div>
                     </div>
                     <div style="text-align:center; padding:10px; border-right: 1px solid var(--border-light);">
-                        <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? '🌟 스타 직급자 (1~3 Star)' : '🌟 Star Rankers (1~3 Star)'}</div>
-                        <div style="font-size:1.2rem; font-weight:800; color:#ffa500;">${starCount}</div>
+                        <div style="font-size:1.5rem; margin-bottom:4px;">⭐⭐</div>
+                        <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? '2 Star' : '2 Star'}</div>
+                        <div style="font-size:1.2rem; font-weight:800; color:#ffa500;">${rankCounts['2 Star']}</div>
+                    </div>
+                    <div style="text-align:center; padding:10px; border-right: 1px solid var(--border-light);">
+                        <div style="font-size:1.5rem; margin-bottom:4px;">⭐⭐⭐</div>
+                        <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? '3 Star' : '3 Star'}</div>
+                        <div style="font-size:1.2rem; font-weight:800; color:#ff4500;">${rankCounts['3 Star']}</div>
+                    </div>
+                    <div style="text-align:center; padding:10px; border-right: 1px solid var(--border-light);">
+                        <div style="font-size:1.5rem; margin-bottom:4px;">👑</div>
+                        <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? 'Director' : 'Director'}</div>
+                        <div style="font-size:1.2rem; font-weight:800; color:#00bfff;">${rankCounts['Director']}</div>
+                    </div>
+                    <div style="text-align:center; padding:10px; border-right: 1px solid var(--border-light);">
+                        <div style="font-size:1.5rem; margin-bottom:4px;">👑</div>
+                        <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? 'Master' : 'Master'}</div>
+                        <div style="font-size:1.2rem; font-weight:800; color:#a78bfa;">${rankCounts['Master']}</div>
                     </div>
                     <div style="text-align:center; padding:10px;">
-                        <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? '👑 디렉터 이상 (Director+)' : '👑 Directors & Above (Director+)'}</div>
-                        <div style="font-size:1.2rem; font-weight:800; color:#00bfff;">${directorCount}</div>
+                        <div style="font-size:1.5rem; margin-bottom:4px;">👑</div>
+                        <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">${isKo ? 'Globalist' : 'Globalist'}</div>
+                        <div style="font-size:1.2rem; font-weight:800; color:#ec4899;">${rankCounts['Globalist']}</div>
                     </div>
                 </div>
             `;
@@ -971,86 +1016,131 @@ window.showAdminList = async function (type) {
                 api.adminGetUsdtWithdrawals ? api.adminGetUsdtWithdrawals().catch(() => []) : Promise.resolve([])
             ]);
             
-            // Build tab header
-            const pendingPayouts = Array.isArray(payoutData) ? payoutData.filter(r => r.status === 'PENDING').length : 0;
-            const pendingUsdt = Array.isArray(usdtData) ? usdtData.filter(w => w.status === 'pending').length : 0;
-
-            // Sort: PENDING first (actionable on top), then by requested_at desc
+            // Integrated payout listing — internal and external destinations in
+            // one flow. A wallet not issued by our system is external; sending
+            // on-chain has the same effect either way, so no split tabs.
+            const records = [];
             if (Array.isArray(payoutData)) {
-                payoutData.sort((a, b) => {
-                    const aP = a.status === 'PENDING' ? 0 : 1;
-                    const bP = b.status === 'PENDING' ? 0 : 1;
-                    if (aP !== bP) return aP - bP;
-                    const ta = a.requested_at ? new Date(a.requested_at).getTime() : 0;
-                    const tb = b.requested_at ? new Date(b.requested_at).getTime() : 0;
-                    return tb - ta;
-                });
+                payoutData.forEach(r => records.push({
+                    kind: 'payout', id: r.id,
+                    name: r.user_email || 'Unknown', email: '', teloxId: r.telox_id || '',
+                    amount: Number(r.amount) || 0, fee: 0,
+                    toAddress: r.usdt_wallet_address || '',
+                    status: String(r.status || '').toLowerCase(),
+                    date: r.requested_at,
+                    txHash: '', needsHash: false,
+                    notes: r.notes || ''
+                }));
             }
-            
-            html = `<div style="display:flex; gap:0; margin-bottom:15px; border-bottom:2px solid var(--border-light);">
-                <button id="payout-tab-requests" onclick="switchPayoutTab('requests')" style="flex:1; padding:10px; background:rgba(0,163,255,0.1); color:var(--accent-blue); font-weight:700; border:none; border-bottom:2px solid var(--accent-blue); cursor:pointer; font-size:0.8rem;">
-                    ${isKo ? '출금 요청' : 'Payout Requests'} ${pendingPayouts > 0 ? '<span style="background:var(--accent-red); color:white; font-size:0.6rem; padding:1px 5px; border-radius:8px; margin-left:4px;">' + pendingPayouts + '</span>' : ''}
-                </button>
-                <button id="payout-tab-usdt" onclick="switchPayoutTab('usdt')" style="flex:1; padding:10px; background:transparent; color:var(--text-secondary); font-weight:600; border:none; border-bottom:2px solid transparent; cursor:pointer; font-size:0.8rem;">
-                    ${isKo ? 'USDT 온체인 출금' : 'USDT On-chain Withdrawals'} ${pendingUsdt > 0 ? '<span style="background:var(--accent-red); color:white; font-size:0.6rem; padding:1px 5px; border-radius:8px; margin-left:4px;">' + pendingUsdt + '</span>' : ''}
-                </button>
+            if (Array.isArray(usdtData)) {
+                usdtData.forEach(w => records.push({
+                    kind: 'onchain', id: w.id,
+                    name: w.full_name || 'N/A', email: w.user_email || '', teloxId: w.telox_id || '',
+                    amount: Number(w.amount) || 0, fee: Number(w.fee) || 0,
+                    toAddress: w.to_address || '',
+                    status: String(w.status || '').toLowerCase(),
+                    date: w.created_at,
+                    txHash: (w.tx_hash && w.tx_hash !== 'pending_trx') ? w.tx_hash : '',
+                    needsHash: w.status === 'completed' && w.tx_hash === 'pending_trx',
+                    notes: ''
+                }));
+            }
+            // PENDING first (actionable on top), then newest first
+            records.sort((a, b) => {
+                const aP = a.status === 'pending' ? 0 : 1;
+                const bP = b.status === 'pending' ? 0 : 1;
+                if (aP !== bP) return aP - bP;
+                return (b.date ? new Date(b.date).getTime() : 0) - (a.date ? new Date(a.date).getTime() : 0);
+            });
+            const pendingTotal = records.filter(r => r.status === 'pending').length;
+
+            html = `<div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; font-size:0.75rem;">
+                <span style="background:rgba(255,255,255,0.05); border:1px solid var(--border-light); padding:4px 10px; border-radius:6px;">${isKo ? '전체' : 'Total'}: <strong>${records.length}</strong></span>
+                <span style="background:rgba(234,179,8,0.1); border:1px solid rgba(234,179,8,0.35); padding:4px 10px; border-radius:6px; color:var(--accent-gold);">${isKo ? '대기' : 'Pending'}: <strong>${pendingTotal}</strong></span>
+                <span style="font-size:0.68rem; color:var(--text-secondary); align-self:center;">${isKo ? '내부·외부 지갑 통합 지급 목록 (TRC-20 / BEP-20)' : 'Internal + external wallets, unified listing (TRC-20 / BEP-20)'}</span>
             </div>
-            <div id="payout-tab-content-requests"><table style="width:100%; border-collapse:collapse; font-size:0.8rem;">` + 
-            '<tr style="border-bottom: 1px solid var(--border-light); color:var(--text-secondary);"><th style="padding:8px;">Member</th><th style="padding:8px;">Amount</th><th style="padding:8px;">Status</th><th style="padding:8px; text-align:right;">Actions</th></tr>';
-            if (Array.isArray(payoutData) && payoutData.length > 0) {
-                payoutData.forEach(r => {
-                    const statusColor = r.status === 'PAID' ? 'var(--accent-green)' : (r.status === 'REJECTED' ? 'var(--accent-red)' : 'var(--accent-gold)');
-                    html += `<tr style="border-bottom: 1px solid var(--border-light);">
-                        <td style="padding:8px;">
-                            <div style="font-weight:600;">${r.user_email || 'Unknown'}</div>
-                            <div style="font-size:0.6rem; color:var(--text-secondary)">ID: ${r.telox_id || 'N/A'} | ${new Date(r.requested_at).toLocaleString()}</div>
-                            ${r.usdt_wallet_address ? `
-                                <div style="display:flex; align-items:center; gap:6px; margin-top:4px;">
-                                    <span style="font-size:0.65rem; background:rgba(255,255,255,0.05); padding:2px 6px; border-radius:4px; font-family:monospace; color:var(--accent-gold);">${r.usdt_wallet_address}</span>
-                                    <button class="icon-btn" style="padding:2px 6px; font-size:0.6rem; cursor:pointer;" onclick="copyText('${r.usdt_wallet_address}')">📋 ${isKo ? '복사' : 'Copy'}</button>
-                                </div>
-                            ` : `<div style="color:var(--accent-red); font-size:0.65rem; margin-top:4px;">⚠️ ${isKo ? '등록된 지갑 주소 없음' : 'No wallet address registered'}</div>`}
-                            ${r.notes ? `<div style="font-size:0.6rem; color:var(--accent-gold); margin-top:4px;">📝 ${r.notes}</div>` : ''}
-                        </td>
-                        <td style="padding:8px; font-weight:600;">$${fmt(r.amount)}</td>
-                        <td style="padding:8px;"><span style="color:${statusColor}; font-size:0.7rem; font-weight:700;">${r.status}</span></td>
-                        <td style="padding:8px; text-align:right;">
-                            ${r.status === 'PENDING' ? `
-                                <button class="btn-primary" style="padding:4px 8px; font-size:0.7rem; background:var(--accent-green);" onclick="handlePayoutAction('${r.id}', 'PAID')">Approve</button>
-                                <button class="btn-outline" style="padding:4px 8px; font-size:0.7rem; color:var(--accent-red); border-color:var(--accent-red);" onclick="handlePayoutAction('${r.id}', 'REJECTED')">Reject</button>
-                            ` : ''}
-                        </td>
-                    </tr>`;
+            <table style="width:100%; border-collapse:collapse; font-size:0.8rem;">`;
+            html += '<tr style="border-bottom:1px solid var(--border-light);color:var(--text-secondary);">'
+                + '<th style="padding:8px;text-align:left;">' + (isKo ? '회원' : 'Member') + '</th>'
+                + '<th style="padding:8px;text-align:left;">' + (isKo ? '금액' : 'Amount') + '</th>'
+                + '<th style="padding:8px;text-align:left;">' + (isKo ? '네트워크' : 'Network') + '</th>'
+                + '<th style="padding:8px;text-align:left;">' + (isKo ? '지급 주소' : 'Destination') + '</th>'
+                + '<th style="padding:8px;text-align:left;">' + (isKo ? '상태' : 'Status') + '</th>'
+                + '<th style="padding:8px;text-align:left;">' + (isKo ? '요청 일시' : 'Requested') + '</th>'
+                + '<th style="padding:8px;text-align:left;">' + (isKo ? '온체인 해시 / 지급 방법' : 'TX Hash / Method') + '</th>'
+                + '<th style="padding:8px;text-align:right;">' + (isKo ? '작업' : 'Actions') + '</th></tr>';
+            if (records.length > 0) {
+                records.forEach(r => {
+                    const statusColor = r.status === 'pending' ? 'var(--accent-gold)'
+                        : (r.status === 'paid' || r.status === 'completed') ? 'var(--accent-green)'
+                        : (r.status === 'rejected' || r.status === 'failed') ? 'var(--accent-red)' : 'var(--text-secondary)';
+                    const isBep20 = (r.toAddress || '').indexOf('0x') === 0;
+                    const netBadge = !r.toAddress
+                        ? '<span style="color:var(--accent-red); font-size:0.65rem;">⚠️ ' + (isKo ? '주소 없음' : 'No address') + '</span>'
+                        : '<span style="font-size:0.62rem; font-weight:700; padding:2px 7px; border-radius:10px; white-space:nowrap;' + (isBep20 ? 'background:rgba(240,185,11,0.15); color:#F0B90B; border:1px solid rgba(240,185,11,0.4);' : 'background:rgba(199,139,74,0.15); color:#c78b4a; border:1px solid rgba(199,139,74,0.4);') + '">' + (isBep20 ? 'BEP-20' : 'TRC-20') + '</span>';
+                    const explorerUrl = r.txHash ? (isBep20 ? 'https://bscscan.com/tx/' + r.txHash : 'https://tronscan.org/#/transaction/' + r.txHash) : '';
+                    const shortHash = r.txHash ? r.txHash.slice(0, 10) + '…' + r.txHash.slice(-6) : '';
+                    const requestedAt = r.date ? new Date(r.date).toLocaleString() : '-';
+
+                    let actionsHtml = '';
+                    if (r.status === 'pending' && r.kind === 'payout') {
+                        actionsHtml += '<button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;background:var(--accent-green);margin-right:4px;" onclick="handlePayoutAction(\'' + r.id + '\',\'PAID\')">Approve</button>';
+                        actionsHtml += '<button class="btn-outline" style="padding:4px 8px;font-size:0.7rem;color:var(--accent-red);border-color:var(--accent-red);" onclick="handlePayoutAction(\'' + r.id + '\',\'REJECTED\')">Reject</button>';
+                    } else if (r.status === 'pending' && r.kind === 'onchain') {
+                        actionsHtml += '<button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;margin-right:4px;" onclick="adminProcessUsdtWithdrawal(\'' + r.id + '\',\'approve\')">Approve</button>';
+                        actionsHtml += '<button class="btn-outline" style="padding:4px 8px;font-size:0.7rem;border:1px solid var(--accent-red);color:var(--accent-red);" onclick="adminProcessUsdtWithdrawal(\'' + r.id + '\',\'reject\')">Reject</button>';
+                    } else if (r.needsHash) {
+                        actionsHtml += '<button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;background:var(--accent-gold);border:none;color:white;" onclick="adminSetWithdrawalHash(\'' + r.id + '\')">' + (isKo ? '해시 등록' : 'Set Hash') + '</button>';
+                    }
+
+                    html += '<tr style="border-bottom:1px solid rgba(255,255,255,0.04);">'
+                        + '<td style="padding:8px;"><div style="font-weight:600;">' + r.name + '</div>'
+                        + '<div style="font-size:0.65rem;color:var(--text-secondary);">' + [r.email, r.teloxId ? 'ID: ' + r.teloxId : ''].filter(Boolean).join(' | ') + '</div>'
+                        + (r.notes ? '<div style="font-size:0.6rem;color:var(--accent-gold);margin-top:4px;">📝 ' + r.notes + '</div>' : '') + '</td>'
+                        + '<td style="padding:8px;font-weight:700;">$' + fmt(r.amount)
+                        + (r.kind === 'onchain' ? '<div style="font-size:0.65rem;color:var(--text-secondary);font-weight:400;">+' + r.fee.toFixed(2) + ' fee · $' + (r.amount + r.fee).toFixed(2) + ' ' + (isKo ? '총액' : 'gross') + '</div>' : '') + '</td>'
+                        + '<td style="padding:8px;">' + netBadge + '</td>'
+                        + '<td style="padding:8px;max-width:170px;"><div style="display:flex;align-items:center;gap:6px;">'
+                        + '<span style="font-family:monospace;font-size:0.66rem;word-break:break-all;" title="' + (r.toAddress || '') + '">' + (r.toAddress || '—') + '</span>'
+                        + (r.toAddress ? '<button class="icon-btn" style="padding:2px 6px;font-size:0.6rem;cursor:pointer;" onclick="copyText(\'' + r.toAddress + '\')">📋</button>' : '')
+                        + '</div></td>'
+                        + '<td style="padding:8px;"><span style="color:' + statusColor + ';font-size:0.7rem;font-weight:700;text-transform:uppercase;white-space:nowrap;">' + r.status + '</span>'
+                        + (r.needsHash ? ' <span style="background:var(--accent-red); color:white; font-size:0.6rem; padding:2px 6px; border-radius:4px; font-weight:700; display:inline-block; margin-top:2px;">TRX FUEL NEEDED</span>' : '') + '</td>'
+                        + '<td style="padding:8px;font-size:0.7rem;color:var(--text-secondary);white-space:nowrap;">' + requestedAt + '</td>'
+                        + '<td style="padding:8px;font-size:0.7rem;">' + (r.txHash
+                            ? '<a href="' + explorerUrl + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent-blue);font-weight:600;text-decoration:none;font-family:monospace;" title="' + r.txHash + '">🔍 ' + shortHash + '</a>'
+                            : (r.kind === 'payout'
+                                ? '<span style="background:rgba(255,255,255,0.05); border:1px solid var(--border-light); padding:2px 7px; border-radius:10px; font-size:0.62rem; font-weight:700; white-space:nowrap;" title="' + (isKo ? '오프라인 현금 지급 — 관리자 승인 필요' : 'Paid by us in cash, offline — requires admin approval') + '">💵 ' + (isKo ? '현금 오프라인' : 'Cash/Offline') + '</span>'
+                                : (r.needsHash
+                                    ? '<span style="font-size:0.65rem; color:var(--accent-red); font-weight:700;">⛽ TRX FUEL</span>'
+                                    : '<span style="font-size:0.65rem; color:var(--text-secondary); white-space:nowrap;">⛓️ ' + (isKo ? '온체인 대기' : 'On-chain pending') + '</span>'))) + '</td>'
+                        + '<td style="padding:8px;text-align:right;white-space:nowrap;">' + (actionsHtml || '<span style="color:var(--text-secondary);">—</span>') + '</td>'
+                        + '</tr>';
                 });
             } else {
-                html += '<tr><td colspan="4" style="padding:20px; text-align:center; color:var(--text-secondary);">' + (isKo ? '출금 요청이 없습니다.' : 'No payout requests.') + '</td></tr>';
+                html += '<tr><td colspan="8" style="padding:20px; text-align:center; color:var(--text-secondary);">' + (isKo ? '출금 요청이 없습니다.' : 'No payout requests.') + '</td></tr>';
             }
-            html += '</table></div>';
-            
-            // USDT On-chain tab (hidden by default)
-            html += '<div id="payout-tab-content-usdt" style="display:none;"><table style="width:100%; border-collapse:collapse; font-size:0.8rem;">';
-            html += '<tr style="border-bottom:1px solid var(--border-light);color:var(--text-secondary);"><th style="padding:8px;">User</th><th style="padding:8px;">Amount</th><th style="padding:8px;">Fee</th><th style="padding:8px;">To Address</th><th style="padding:8px;">Status</th><th style="padding:8px;">Actions</th></tr>';
-            if (Array.isArray(usdtData) && usdtData.length > 0) {
-                usdtData.forEach(w => {
-                    const statusColor = w.status === 'pending' ? 'var(--accent-gold)' : w.status === 'completed' ? 'var(--accent-green)' : 'var(--accent-red)';
-                    html += `<tr style="border-bottom:1px solid var(--border-light);">
-                        <td style="padding:8px;"><div style="font-weight:600;">${w.full_name || 'N/A'}</div><div style="font-size:0.7rem;color:var(--text-secondary);">${w.user_email || ''}</div></td>
-                        <td style="padding:8px;font-weight:700;">${(w.amount || 0).toFixed(2)} USDT</td>
-                        <td style="padding:8px;">${(w.fee || 0).toFixed(2)}</td>
-                        <td style="padding:8px;font-size:0.7rem;word-break:break-all;max-width:150px;">${w.to_address || ''}</td>
-                        <td style="padding:8px;color:${statusColor};font-weight:700;text-transform:uppercase;">${w.status}</td>
-                        <td style="padding:8px;">
-                            ${w.status === 'pending' ? `<button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;margin-right:4px;" onclick="adminProcessUsdtWithdrawal('${w.id}','approve')">Approve</button><button class="btn-outline" style="padding:4px 8px;font-size:0.7rem;border:1px solid var(--accent-red);color:var(--accent-red);" onclick="adminProcessUsdtWithdrawal('${w.id}','reject')">Reject</button>` : ''}
-                        </td>
-                    </tr>`;
-                });
-            } else {
-                html += '<tr><td colspan="6" style="padding:20px; text-align:center; color:var(--text-secondary);">' + (isKo ? 'USDT 출금 요청이 없습니다.' : 'No USDT withdrawal requests.') + '</td></tr>';
-            }
-            html += '</table></div>';
+            html += '</table>';
         } else if (type === 'usdt_transactions') {
-            title.textContent = isKo ? 'USDT 거래 내역 (TRC-20 + BEP-20, 온체인 동기화)' : 'USDT Transactions History (TRC-20 + BEP-20, On-chain Synced)';
-            // Auto-refresh every 30s while this view is open
+            title.textContent = isKo ? 'USDT 거래 내역' : 'USDT Transactions History';
+            // Show modal immediately with loading state before the 10-15s on-chain sync
+            // NOTE: must write the spinner INTO #admin-list-content (NOT replace
+            // modal-container) — replacing the container destroys the captured
+            // `content`/`title` nodes, so the later `content.innerHTML = html`
+            // renders into a detached tree and the modal hangs on the spinner.
+            (function(){
+                if(!document.getElementById('usdt-spin-style')){ var st=document.createElement('style'); st.id='usdt-spin-style'; st.textContent='@keyframes usdt-spin{to{transform:rotate(360deg)}}'; document.head.appendChild(st); }
+                var tgt=document.getElementById('admin-list-content');
+                if(!tgt) return;
+                tgt.innerHTML='<div style="text-align:center; padding:48px 20px;"><div style="display:inline-block; width:42px; height:42px; border:4px solid rgba(199,139,74,0.2); border-top-color:#c78b4a; border-radius:50%; animation:usdt-spin 0.85s linear infinite; margin-bottom:16px;"></div>'
+                    +'<div style="color:var(--text-primary); font-size:0.95rem; font-weight:600;">'+(isKo ? '온체인 데이터를 동기화 중입니다...' : 'Syncing on-chain data...')+'</div>'
+                    +'<div style="color:var(--text-secondary); font-size:0.8rem; margin-top:8px;">'+(isKo ? 'TRC-20 + BEP-20 거래 내역을 불러오는 중입니다.' : 'Loading TRC-20 + BEP-20 transactions.')+'</div></div>';
+            })();
+            window._setUsdtTxSyncTime = function(){
+                var el = document.getElementById('usdt-tx-last-sync');
+                if (el) el.textContent = (isKo ? '\ub9c8\uc9c0\ub9c9 \ub3d9\uae30\ud654' : 'Last synced') + ': ' + new Date().toLocaleTimeString() + (isKo ? '' : ' \u00b7 auto-refresh 15s');
+            };
+            // Auto-refresh every 15s while this view is open
             window._usdtTxPolling = true;
             if (window._usdtTxPollTimer) clearInterval(window._usdtTxPollTimer);
             window._usdtTxPollTimer = setInterval(async () => {
@@ -1069,23 +1159,25 @@ window.showAdminList = async function (type) {
                     window._usdtTxData = nowArr;
                     window._usdtTxFilter = window._usdtTxFilter || 'all';
                     renderUsdtTxRows(window._usdtTxFilter);
+                    if (window._setUsdtTxSyncTime) window._setUsdtTxSyncTime();
                     if (newCount > prevCount) {
                         showToast(isKo ? `새 USDT 거래 ${newCount - prevCount}건이 동기화되었습니다.` : `${newCount - prevCount} new USDT transactions synced`, 'info');
                     }
                 } catch (e) { /* keep view alive on transient errors */ }
-            }, 30000);
+            }, 15000);
             const data = await api.adminGetUsdtTransactions();
             window._usdtTxData = Array.isArray(data) ? data : [];
             window._usdtTxFilter = 'all';
             window._usdtTxNetFilter = 'net-all';
             // Filter tabs: All / Payout / Withdrawal / Deposit
             const tabsHtml = `<div id="usdt-tx-tabs" style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
-                ${[['all', isKo ? '전체' : 'All'], ['payout', isKo ? '회원 지갑 지급' : 'Payout to Member'], ['withdrawal', isKo ? '외부 출금' : 'Withdraw to External'], ['external_transfer', isKo ? '회사 외부 송금' : 'Corp External'], ['deposit', isKo ? '입금' : 'Deposit']].map(([f, lb]) => `<button class="usdt-tx-tab" data-filter="${f}" onclick="filterUsdtTx('${f}')" style="padding:6px 14px; font-size:0.75rem; border:1px solid var(--border-light); border-radius:6px; cursor:pointer; background:${f === 'all' ? 'var(--accent-gold)' : 'var(--bg-tertiary)'}; color:${f === 'all' ? 'black' : 'var(--text-secondary)'}; font-weight:${f === 'all' ? '800' : '600'};">${lb}</button>`).join('')}
+                ${[['all', isKo ? '전체' : 'All'], ['pending', isKo ? '⏳ 입금 대기' : '⏳ Pending Match'], ['external_wallet', isKo ? '💳 외부 지갑' : '💳 External Wallet'], ['payout', isKo ? '회원 지갑 지급' : 'Payout to Member'], ['withdrawal', isKo ? '외부 출금' : 'Withdraw to External'], ['external_transfer', isKo ? '회사 외부 송금' : 'Corp External'], ['deposit', isKo ? '입금' : 'Deposit']].map(([f, lb]) => `<button class="usdt-tx-tab" data-filter="${f}" onclick="filterUsdtTx('${f}')" style="padding:6px 14px; font-size:0.75rem; border:1px solid var(--border-light); border-radius:6px; cursor:pointer; background:${f === 'all' ? 'var(--accent-gold)' : 'var(--bg-tertiary)'}; color:${f === 'all' ? 'black' : 'var(--text-secondary)'}; font-weight:${f === 'all' ? '800' : '600'};">${lb}</button>`).join('')}
             </div>
             <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
                 ${[['net-all', isKo ? '🔄 전체 네트워크' : '🔄 All Networks'], ['net-trc20', '🟥 TRC-20'], ['net-bep20', '🟨 BEP-20']].map(([f, lb]) => `<button class="usdt-tx-net-tab" data-net="${f}" onclick="filterUsdtTxNet('${f}')" style="padding:5px 12px; font-size:0.7rem; border:1px solid var(--border-light); border-radius:6px; cursor:pointer; background:${f === 'net-all' ? 'var(--accent-gold)' : 'var(--bg-tertiary)'}; color:${f === 'net-all' ? 'black' : 'var(--text-secondary)'}; font-weight:${f === 'net-all' ? '800' : '600'};">${lb}</button>`).join('')}
             </div>`;
-            html = tabsHtml + html;
+            html = '<div id="usdt-tx-pending-banner" style="display:none; font-size:0.78rem; background:rgba(199,139,74,0.12); border:1px solid rgba(199,139,74,0.4); color:var(--accent-gold); padding:8px 12px; border-radius:8px; margin-bottom:10px;"></div><div id="usdt-tx-last-sync" style="font-size:0.65rem; color:var(--text-secondary); margin-bottom:8px;"></div>' + tabsHtml + html;
+            setTimeout(function(){ if (window._setUsdtTxSyncTime) window._setUsdtTxSyncTime(); }, 0);
             // Pending wallet issuance section (external $110 payment verification)
             try {
                 const issReqs = await apiCall('/api/admin/wallet-issuance-requests');
@@ -1099,7 +1191,7 @@ window.showAdminList = async function (type) {
                             ${activeReqs.map(r => {
                                 const rn = r.network || 'TRC-20';
                                 const rBep20 = rn === 'BEP-20';
-                                const corpAddr = r.corporate_wallet_address || (rBep20 ? '0x1D30e1F7B3E5EC6F061A1B463e0dEe4b12A10174' : 'TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu');
+                                const corpAddr = r.corporate_wallet_address || (rBep20 ? '0xf4dfCCe9043DbD0faaab7766D5Dde26274CFc73c' : 'TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE');
                                 const corpExplorer = rBep20 ? `https://bscscan.com/address/${corpAddr}` : `https://tronscan.org/#/address/${corpAddr}`;
                                 return `
                                 <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
@@ -1107,7 +1199,9 @@ window.showAdminList = async function (type) {
                                         <strong>${r.full_name || 'Member'}</strong> <span style="color:var(--text-secondary); font-size:0.7rem;">${r.user_email} | ${r.telox_id}</span>
                                         <span style="font-size:0.62rem; font-weight:700; padding:2px 7px; border-radius:10px; margin-left:6px; background:${rBep20 ? 'rgba(240,185,11,0.15)' : 'rgba(199,139,74,0.15)'}; color:${rBep20 ? '#F0B90B' : '#c78b4a'}; border:1px solid ${rBep20 ? 'rgba(240,185,11,0.4)' : 'rgba(199,139,74,0.4)'};">${rn}</span>
                                         <div style="font-size:0.7rem; color:var(--text-secondary);">
-                                            ${isKo ? '보낸 주소' : 'From'}: <span style="font-family:monospace;">${r.external_from_address || '-'}</span> | ${isKo ? '금액' : 'Amount'}: <strong>$${r.expected_amount.toFixed(2)}</strong> ($${(r.credited_amount||100).toFixed(2)} ${isKo ? '현금 지갑 충전' : 'cash credit'} + $${(r.fee_amount||10).toFixed(2)} ${isKo ? '수수료' : 'fee'})
+                                            ${isKo ? '보낸 주소' : 'From'}: <span style="font-family:monospace;">${r.external_from_address || '-'}</span> | ${isKo ? '부족분(외부 입금)' : 'Shortfall'}: <strong>$${r.expected_amount.toFixed(2)}</strong> → $$
+
+{(r.credited_amount||50).toFixed(2)} ${isKo ? 'USDT 충전금' : 'USDT credit'} + $${(r.gas_amount||50).toFixed(2)} ${isKo ? '가스' : 'gas'} + $${(r.fee_amount||10).toFixed(2)} ${isKo ? '수수료' : 'fee'} (총 $110.00)
                                         </div>
                                         ${r.deposit_tx_hash ? `
                                         <div style="font-size:0.7rem; color:var(--accent-green); margin-top:4px;">
@@ -1244,7 +1338,6 @@ window.showAdminList = async function (type) {
                     <!-- Airdrop Form -->
                     <div style="background:rgba(255,215,0,0.03); border:1px dashed rgba(255,215,0,0.3); border-radius:12px; padding:15px; margin-bottom:20px;">
                         <div style="font-size:0.85rem; font-weight:700; color:var(--accent-gold); margin-bottom:12px; display:flex; align-items:center; gap:6px;">
-                            <span>🚀</span> ${isKo ? '신규 코인 에어드랍 실행' : 'Execute New Coin Airdrop'}
                         </div>
                         <div style="display:flex; align-items:center; gap:14px; margin-bottom:12px; padding:8px 12px; background:rgba(0,0,0,0.2); border-radius:6px;">
                             <label style="display:flex; align-items:center; gap:6px; font-size:0.75rem; color:var(--text-primary); cursor:pointer;">
@@ -2121,7 +2214,7 @@ window.handlePayoutAction = async function(reqId, status) {
                 <textarea id="payout-notes" placeholder="${placeholder}" style="width:100%; height:100px; padding:10px; border-radius:8px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:white; font-family:inherit;"></textarea>
             </div>
             <div style="display:flex; gap:10px;">
-                <button class="btn-primary" style="flex:1; padding:12px;" onclick="submitPayoutAction('${reqId}', '${status}')">${btnLabel}</button>
+                <button id="payout-action-go" class="btn-primary" style="flex:1; padding:12px;" onclick="this.disabled=true;this.style.opacity='0.6';submitPayoutAction('${reqId}', '${status}')">${btnLabel}</button>
                 <button class="btn-outline" style="flex:1; padding:12px;" onclick="closeModal()">${isKo ? '취소' : 'Cancel'}</button>
             </div>
             <button class="modal-close" onclick="closeModal()">&times;</button>
@@ -2145,7 +2238,15 @@ window.submitPayoutAction = async function(reqId, status) {
             showAdminList('payout_requests');
         }
     } catch (e) {
-        showToast(e.message);
+        const msg = String(e.message || '');
+        showToast(/already processed/i.test(msg)
+            ? (state.currentLang === 'ko' ? '\uc774\ubbf8 \ucc98\ub9ac\ub41c \uc694\uccad\uc785\ub2c8\ub2e4. \ubaa9\ub85d\uc744 \uc0c8\ub85c\uace0\uce68\ud588\uc2b5\ub2c8\ub2e4.' : 'Already processed by another admin. List refreshed.')
+            : msg);
+        const _go = document.getElementById('payout-action-go');
+        if (_go) { _go.disabled = false; _go.style.opacity = '1'; }
+        if (window.currentAdminListType === 'payout_requests') {
+            showAdminList('payout_requests').catch(function(){});
+        }
     }
 };
 
@@ -2938,7 +3039,7 @@ window.filterOrders = function(status) {
 window.showAdminUsdtWithdrawals = async function() {
     const isKo = state.currentLang === 'ko';
     const m = document.getElementById('modal-container');
-    m.innerHTML = '<div class="modal-backdrop"><div class="modal-content" style="max-height:85vh; overflow-y:auto; width:95%; max-width:800px; padding:15px;"><h2>' + (isKo ? 'USDT \ucd9c\uae08 \uad00\ub9ac' : 'USDT Withdrawals') + '</h2><div id="usdt-withdrawals-content">Loading...</div><button class="modal-close" onclick="closeModal()">&times;</button></div></div>';
+    m.innerHTML = '<div class="modal-backdrop"><div class="modal-content" style="max-height:85vh; overflow-y:auto; width:95%; max-width:1080px; padding:15px;"><h2>' + (isKo ? 'USDT 온체인 출금 관리' : 'USDT On-chain Withdrawals') + '</h2><div id="usdt-withdrawals-content">Loading...</div><button class="modal-close" onclick="closeModal()">&times;</button></div></div>';
     m.classList.remove('hidden');
     const content = document.getElementById('usdt-withdrawals-content');
     try {
@@ -2947,24 +3048,52 @@ window.showAdminUsdtWithdrawals = async function() {
             content.innerHTML = '<p style="color:var(--text-secondary);text-align:center;padding:40px;">' + (isKo ? '\ucd9c\uae08 \uc694\uccad\uc774 \uc5c6\uc2b5\ub2c8\ub2e4.' : 'No withdrawal requests.') + '</p>';
             return;
         }
-        let html = '<table style="width:100%;border-collapse:collapse;font-size:0.8rem;"><tr style="border-bottom:1px solid var(--border-light);color:var(--text-secondary);"><th style="padding:8px;">User</th><th style="padding:8px;">Amount</th><th style="padding:8px;">Fee</th><th style="padding:8px;">To</th><th style="padding:8px;">Status</th><th style="padding:8px;">Actions</th></tr>';
+        const pendingCount = data.filter(w => w.status === 'pending').length;
+        const completedCount = data.filter(w => w.status === 'completed').length;
+        let html = '<div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; font-size:0.75rem;">'
+            + '<span style="background:rgba(255,255,255,0.05); border:1px solid var(--border-light); padding:4px 10px; border-radius:6px;">' + (isKo ? '전체' : 'Total') + ': <strong>' + data.length + '</strong></span>'
+            + '<span style="background:rgba(234,179,8,0.1); border:1px solid rgba(234,179,8,0.35); padding:4px 10px; border-radius:6px; color:var(--accent-gold);">' + (isKo ? '대기' : 'Pending') + ': <strong>' + pendingCount + '</strong></span>'
+            + '<span style="background:rgba(34,197,94,0.1); border:1px solid rgba(34,197,94,0.35); padding:4px 10px; border-radius:6px; color:var(--accent-green);">' + (isKo ? '완료' : 'Completed') + ': <strong>' + completedCount + '</strong></span>'
+            + '</div>';
+        html += '<table style="width:100%;border-collapse:collapse;font-size:0.8rem;"><tr style="border-bottom:1px solid var(--border-light);color:var(--text-secondary);"><th style="padding:8px;text-align:left;">' + (isKo ? '회원' : 'User') + '</th><th style="padding:8px;text-align:left;">' + (isKo ? '금액' : 'Amount') + '</th><th style="padding:8px;text-align:left;">' + (isKo ? '네트워크' : 'Network') + '</th><th style="padding:8px;text-align:left;">' + (isKo ? '받을 주소' : 'To') + '</th><th style="padding:8px;text-align:left;">' + (isKo ? '트랜잭션 해시' : 'TX Hash') + '</th><th style="padding:8px;text-align:left;">' + (isKo ? '상태' : 'Status') + '</th><th style="padding:8px;text-align:left;">' + (isKo ? '요청 일시' : 'Requested') + '</th><th style="padding:8px;text-align:right;">' + (isKo ? '작업' : 'Actions') + '</th></tr>';
         data.forEach(w => {
+            const isBep20 = (w.to_address || '').indexOf('0x') === 0;
+            const netLabel = isBep20 ? 'BEP-20' : 'TRC-20';
+            const netBadgeStyle = isBep20
+                ? 'background:rgba(240,185,11,0.15); color:#F0B90B; border:1px solid rgba(240,185,11,0.4);'
+                : 'background:rgba(199,139,74,0.15); color:#c78b4a; border:1px solid rgba(199,139,74,0.4);';
             const statusColor = w.status === 'pending' ? 'var(--accent-gold)' : w.status === 'completed' ? 'var(--accent-green)' : 'var(--accent-red)';
-            
-            let statusHtml = w.status.toUpperCase();
+            const realHash = w.tx_hash && w.tx_hash !== 'pending_trx' ? w.tx_hash : '';
+            const explorerUrl = realHash ? (isBep20 ? 'https://bscscan.com/tx/' + realHash : 'https://tronscan.org/#/transaction/' + realHash) : '';
+            const shortHash = realHash ? realHash.slice(0, 10) + '…' + realHash.slice(-6) : '';
+
+            let statusHtml = '<span style="font-weight:700; color:' + statusColor + ';">' + String(w.status || '').toUpperCase() + '</span>';
             if (w.status === 'completed' && w.tx_hash === 'pending_trx') {
                 statusHtml += ' <span style="background:var(--accent-red); color:white; font-size:0.65rem; padding:2px 6px; border-radius:4px; margin-left:4px; font-weight:700; display:inline-block; margin-top:2px;">TRX FUEL NEEDED</span>';
             }
 
-            html += '<tr style="border-bottom:1px solid var(--border-light);"><td style="padding:8px;"><div style="font-weight:600;">' + (w.full_name || 'N/A') + '</div><div style="font-size:0.7rem;color:var(--text-secondary);">' + (w.user_email || '') + '</div></td><td style="padding:8px;font-weight:700;">' + (w.amount || 0).toFixed(2) + ' USDT</td><td style="padding:8px;">' + (w.fee || 0).toFixed(2) + '</td><td style="padding:8px;font-size:0.7rem;word-break:break-all;max-width:150px;">' + (w.to_address || '') + '</td><td style="padding:8px;color:' + statusColor + ';font-weight:700;">' + statusHtml + '</td><td style="padding:8px;">';
-            
+            let actionsHtml = '';
             if (w.status === 'pending') {
-                html += '<button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;margin-right:4px;" onclick="adminProcessUsdtWithdrawal(\'' + w.id + '\',\'approve\')">Approve</button>';
-                html += '<button class="btn-outline" style="padding:4px 8px;font-size:0.7rem;border:1px solid var(--accent-red);color:var(--accent-red);" onclick="adminProcessUsdtWithdrawal(\'' + w.id + '\',\'reject\')">Reject</button>';
+                actionsHtml += '<button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;margin-right:4px;" onclick="adminProcessUsdtWithdrawal(\'' + w.id + '\',\'approve\')">Approve</button>';
+                actionsHtml += '<button class="btn-outline" style="padding:4px 8px;font-size:0.7rem;border:1px solid var(--accent-red);color:var(--accent-red);" onclick="adminProcessUsdtWithdrawal(\'' + w.id + '\',\'reject\')">Reject</button>';
             } else if (w.status === 'completed' && w.tx_hash === 'pending_trx') {
-                html += '<button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;background:var(--accent-gold);border:none;color:white;" onclick="adminSetWithdrawalHash(\'' + w.id + '\')">' + (isKo ? '해시 등록' : 'Set Hash') + '</button>';
+                actionsHtml += '<button class="btn-primary" style="padding:4px 8px;font-size:0.7rem;background:var(--accent-gold);border:none;color:white;" onclick="adminSetWithdrawalHash(\'' + w.id + '\')">' + (isKo ? '해시 등록' : 'Set Hash') + '</button>';
             }
-            html += '</td></tr>';
+
+            const requestedAt = w.created_at ? new Date(w.created_at).toLocaleString() : '-';
+
+            html += '<tr style="border-bottom:1px solid rgba(255,255,255,0.04);">'
+                + '<td style="padding:8px;"><div style="font-weight:600;">' + (w.full_name || 'N/A') + '</div><div style="font-size:0.7rem;color:var(--text-secondary);">' + (w.user_email || '') + '</div></td>'
+                + '<td style="padding:8px;font-weight:700;">$' + (w.amount || 0).toFixed(2) + '<div style="font-size:0.65rem;color:var(--text-secondary);font-weight:400;">+' + (w.fee || 0).toFixed(2) + ' fee · $' + ((w.amount || 0) + (w.fee || 0)).toFixed(2) + ' ' + (isKo ? '총액' : 'gross') + '</div></td>'
+                + '<td style="padding:8px;"><span style="font-size:0.62rem; font-weight:700; padding:2px 7px; border-radius:10px; white-space:nowrap;' + netBadgeStyle + '">' + netLabel + '</span></td>'
+                + '<td style="padding:8px;font-size:0.68rem;word-break:break-all;max-width:150px;font-family:monospace;" title="' + (w.to_address || '') + '">' + (w.to_address || '') + '</td>'
+                + '<td style="padding:8px;font-size:0.7rem;">' + (realHash
+                    ? '<a href="' + explorerUrl + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent-blue); font-weight:600; text-decoration:none; font-family:monospace;" title="' + realHash + '">🔍 ' + shortHash + '</a>'
+                    : '<span style="color:var(--text-secondary);">—</span>') + '</td>'
+                + '<td style="padding:8px;white-space:nowrap;">' + statusHtml + '</td>'
+                + '<td style="padding:8px;font-size:0.7rem;color:var(--text-secondary);white-space:nowrap;">' + requestedAt + '</td>'
+                + '<td style="padding:8px;text-align:right;white-space:nowrap;">' + (actionsHtml || '<span style="color:var(--text-secondary);">—</span>') + '</td>'
+                + '</tr>';
         });
         html += '</table>';
         content.innerHTML = html;
@@ -3030,6 +3159,8 @@ window.adminProcessUsdtWithdrawal = async function(txId, action) {
     m.classList.remove('hidden');
     
     document.getElementById('btn-withdraw-confirm').onclick = async () => {
+        const _c = document.getElementById('btn-withdraw-confirm');
+        _c.disabled = true; _c.style.opacity = '0.6';
         const contentDiv = m.querySelector('.modal-content');
         if (action === 'approve') {
             contentDiv.innerHTML = `
@@ -3382,15 +3513,15 @@ window.approveUsdtWalletRequest = async function(userId) {
                     <strong>${isKo ? '대상 회원' : 'Member'}:</strong> ${userDisplay}<br>
                     <strong>${isKo ? '발급 API 서버' : 'Issuing Server'}:</strong> Singapore Crypto Core Gateway
                     ${depositInfo ? `
-                    <br><strong>${isKo ? '외부 결제 ($110)' : 'External Payment ($110)'}:</strong> <span style="color:${depositReceived ? 'var(--accent-green)' : 'var(--accent-gold)'}">${depositReceived ? '✅ Received (verified on-chain)' : '⏳ Not yet received'}</span>
+                    <br><strong>${isKo ? '외부 입금 (부족분)' : 'External Payment (shortfall)'}:</strong> <span style="color:${depositReceived ? 'var(--accent-green)' : 'var(--accent-gold)'}">${depositReceived ? '✅ Received (verified on-chain)' : '⏳ Not yet received'}</span>
                     ${depositInfo.external_from ? `<br><strong>${isKo ? '보낸 주소' : 'From'}:</strong> <span style="font-family:monospace;">${depositInfo.external_from}</span>` : ''}
                     ${depositInfo.deposit_tx_hash ? `<br><strong>TX:</strong> <span style="font-family:monospace;">${depositInfo.deposit_tx_hash}</span> <a href="${issExplorerBase}${depositInfo.deposit_tx_hash}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-blue); font-weight:600; text-decoration:none;">🔍 ${issBep20 ? 'BscScan 확인' : 'TronScan 확인'}</a>` : ''}` : ''}
-                    <br><strong>${isKo ? '발급 시' : 'On issuance'}:</strong> $100 ${isKo ? '→ 회원 현금 지갑 충전 (USDT는 회사 지갑에 보관)' : '→ credited to member Cash Wallet (USDT stays on corporate wallet)'}
-                    ${issBep20 ? `<br><strong>${isKo ? 'BNB 가스 설정 ($50)' : 'BNB Gas Setup ($50)'}:</strong> ${isKo ? '$50 현금 지갑에서 차감 → $45 상당 BNB를 새 지갑에 충전 (처리 수수료 $5)' : '$50 deducted from cash → $45 of BNB funded into the new wallet ($5 processing fee)'}` : ''}
+                    <br><strong>${isKo ? '발급 시' : 'On issuance'}:</strong> $50 ${isKo ? '→ 회원 USDT 지갑 충전금 + $50 온체인 가스(가스는 무료 충전, 발급 비용에 포함) + $10 수수료 (총 $110, 현금 우선 — 부족분만 외부 USDT 입금)' : '→ $50 USDT credit to wallet + $50 on-chain gas funded (covered by issuance cost) + $10 fee (Total $110, cash-first; only shortfall sent externally)'}
+                    ${issBep20 ? `<br><strong>${isKo ? 'BNB 가스 설정 ($50)' : 'BNB Gas Setup ($50)'}:</strong> ${isKo ? '발급 비용에 포함된 $50 상당 BNB를 새 지갑에 무료 충전 (별도 현금 차감 없음)' : '$50 of BNB funded free into the new wallet — covered by the issuance cost, no extra cash deduction'}` : ''}
                 </div>
                 ${!depositReceived ? `
                 <div style="padding:12px; background:rgba(255,183,77,0.08); border-radius:8px; border:1px solid rgba(255,183,77,0.3); font-size:0.8rem; color:var(--accent-gold); margin-bottom:20px; text-align:left; line-height:1.5;">
-                    ⚠️ ${isKo ? '아직 $110 입금이 확인되지 않았습니다. 발급을 진행하려면 먼저 회원이 회사 지갑으로 $110 USDT를 보내야 하며, 온체인에서 입금이 확인되어야 합니다.' : 'The $110 deposit has not been received yet. The member must first send $110 USDT to the corporate wallet, and the deposit must be verified on-chain before issuing.'}
+                    ⚠️ ${isKo ? '아직 부족분 입금이 확인되지 않았습니다. 발급을 진행하려면 먼저 회원이 회사 지갑으로 부족분 USDT를 보내야 하며, 온체인에서 입금이 확인되어야 합니다.' : 'The shortfall deposit has not been received yet. The member must first send the shortfall USDT to the corporate wallet, and the deposit must be verified on-chain before issuing.'}
                 </div>` : ''}
                 <div style="display:flex; gap:12px; justify-content:center;">
                     <button id="btn-generate-confirm" class="btn-primary" style="flex:1; padding:10px; background:var(--accent-green); border:none; color:white; font-weight:700; border-radius:6px; cursor:pointer; ${!depositReceived ? 'opacity:0.5;' : ''}" ${!depositReceived ? 'disabled' : ''}>${isKo ? '승인 및 지갑 생성' : 'Approve & Issue'}</button>
@@ -3422,12 +3553,12 @@ window.approveUsdtWalletRequest = async function(userId) {
                 <p style="font-size:0.9rem; color:var(--text-primary); margin-bottom:15px; line-height:1.5;">
                     ${isKo ? `싱가포르 서버에서 새로운 ${issuedNetwork} 지갑 주소가 성공적으로 발급되었습니다!` : `A new ${issuedNetwork} wallet address has been generated successfully from the Singapore server!`}
                 </p>
-                ${result.bnb_setup ? (result.bnb_setup.success ? `
+                ${result.gas_setup ? (result.gas_setup.success ? `
                 <div style="padding:12px; background:rgba(240,185,11,0.08); border-radius:8px; border:1px solid rgba(240,185,11,0.25); font-size:0.8rem; color:var(--text-secondary); margin-bottom:20px; text-align:left; line-height:1.5;">
-                    ⚡ ${isKo ? 'BNB 가스 설정 완료' : 'BNB Gas Setup Complete'}: <strong>${(result.bnb_setup.bnb_amount || 0).toFixed(6)} BNB</strong> (≈$${(result.bnb_setup.bnb_usd_value || 45).toFixed(2)}) ${isKo ? '가 새 지갑에 충전되었고 $50가 회원 현금 지갑에서 차감되었습니다' : 'funded into the new wallet; $50.00 deducted from the member\'s Cash Wallet'}.
+                    ⚡ ${isKo ? '온체인 가스 설정 완료' : 'On-chain Gas Setup Complete'}: ${(result.gas_setup.network || issuedNetwork)} ${isKo ? '가스 지갑에 무료 충전됨' : 'funded free into the new wallet'} (${(result.gas_setup.tx_hash || result.gas_setup.message || '')}).
                 </div>` : `
                 <div style="padding:12px; background:rgba(239,68,68,0.08); border-radius:8px; border:1px solid rgba(239,68,68,0.25); font-size:0.8rem; color:var(--accent-red); margin-bottom:20px; text-align:left; line-height:1.5;">
-                    ⚠️ ${isKo ? 'BNB 가스 설정 실패' : 'BNB Gas Setup Failed'}: ${(result.bnb_setup.error || '')}
+                    ⚠️ ${isKo ? '온체인 가스 설정 실패' : 'On-chain Gas Setup Failed'}: ${(result.gas_setup.error || '')}
                 </div>`) : ''}
                 <div style="padding:15px; background:rgba(34,197,94,0.08); border-radius:8px; border:1px solid rgba(34,197,94,0.2); font-size:0.85rem; color:white; margin-bottom:20px; text-align:left; font-family:monospace; word-break:break-all; line-height:1.4; display:flex; align-items:center; gap:10px;">
                     <div style="flex:1;">
@@ -3470,44 +3601,7 @@ window.approveUsdtWalletRequest = async function(userId) {
     };
 };
 
-window.switchPayoutTab = function(tab) {
-    const reqContent = document.getElementById('payout-tab-content-requests');
-    const usdtContent = document.getElementById('payout-tab-content-usdt');
-    const reqBtn = document.getElementById('payout-tab-requests');
-    const usdtBtn = document.getElementById('payout-tab-usdt');
-    
-    if (tab === 'requests') {
-        if (reqContent) reqContent.style.display = 'block';
-        if (usdtContent) usdtContent.style.display = 'none';
-        if (reqBtn) {
-            reqBtn.style.background = 'rgba(0,163,255,0.1)';
-            reqBtn.style.color = 'var(--accent-blue)';
-            reqBtn.style.borderBottom = '2px solid var(--accent-blue)';
-            reqBtn.style.fontWeight = '700';
-        }
-        if (usdtBtn) {
-            usdtBtn.style.background = 'transparent';
-            usdtBtn.style.color = 'var(--text-secondary)';
-            usdtBtn.style.borderBottom = '2px solid transparent';
-            usdtBtn.style.fontWeight = '600';
-        }
-    } else {
-        if (reqContent) reqContent.style.display = 'none';
-        if (usdtContent) usdtContent.style.display = 'block';
-        if (reqBtn) {
-            reqBtn.style.background = 'transparent';
-            reqBtn.style.color = 'var(--text-secondary)';
-            reqBtn.style.borderBottom = '2px solid transparent';
-            reqBtn.style.fontWeight = '600';
-        }
-        if (usdtBtn) {
-            usdtBtn.style.background = 'rgba(0,163,255,0.1)';
-            usdtBtn.style.color = 'var(--accent-blue)';
-            usdtBtn.style.borderBottom = '2px solid var(--accent-blue)';
-            usdtBtn.style.fontWeight = '700';
-        }
-    }
-};
+window.switchPayoutTab = function(tab) { /* tabs removed — single integrated payout list */ };
 
 window.rejectUsdtWalletRequest = async function(userId) {
     const isKo = state.currentLang === 'ko';
@@ -3702,12 +3796,35 @@ window.renderUsdtTxRows = function(filter) {
         b.style.color = active ? 'black' : 'var(--text-secondary)';
         b.style.fontWeight = active ? '800' : '600';
     });
-    const data = (window._usdtTxData || []).filter(t => filter === 'all' || t.tx_type === filter);
+    const isExternalWalletFilter = filter === 'external_wallet';
+    const isPendingFilter = filter === 'pending';
+    const data = (window._usdtTxData || []).filter(t => {
+        if (filter === 'all') return true;
+        if (isPendingFilter) return !!t.pending;
+        if (isExternalWalletFilter) {
+            // External wallet: tx involves a member's registered external wallet (TRC20/BEP20) and ≥$0.49
+            const amtOk = (t.amount || 0) >= 0.49;
+            const hasExt = !!(t.from_address && t.from_address.length > 10) || !!(t.to_address && t.to_address.length > 10);
+            const isExtType = ['deposit','external_transfer','withdrawal','payout'].includes(t.tx_type);
+            return amtOk && hasExt && isExtType;
+        }
+        return t.tx_type === filter;
+    });
     const netF = window._usdtTxNetFilter || 'net-all';
     const data2 = netF === 'net-all' ? data : data.filter(t => {
         const txNet = t.network || 'TRC-20';
         return netF === 'net-trc20' ? txNet === 'TRC-20' : txNet === 'BEP-20';
     });
+    // Pending banner: deposits received but not yet matched to a member/order.
+    if (isPendingFilter) {
+        const bannerEl = document.getElementById('usdt-tx-pending-banner');
+        if (bannerEl) {
+            bannerEl.style.display = data2.length ? 'block' : 'none';
+            bannerEl.innerHTML = (isKo
+                ? `⏳ <b>입금 대기 ${data2.length}건</b> — 수신되었지만 아직 회원/주문에 연결되지 않은 입금입니다. 주문 관리(Order Management)에서 확인 후 완료 처리하세요.`
+                : `⏳ <b>${data2.length} deposit(s) awaiting match</b> — received but not yet linked to a member/order. Verify in Order Management and mark the order COMPLETED to process.`);
+        }
+    }
     if (data2.length === 0) {
         tbody.innerHTML = `<tr><td colspan="9" style="padding:20px; text-align:center; color:var(--text-secondary);">${isKo ? '거래 내역이 없습니다.' : 'No transactions history found.'}</td></tr>`;
         return;
@@ -3723,6 +3840,13 @@ window.renderUsdtTxRows = function(filter) {
         const statusColor = tx.status === 'completed' ? 'var(--accent-green)' : (tx.status === 'failed' ? 'var(--accent-red)' : 'var(--accent-gold)');
         const txNet = tx.network || 'TRC-20';
         const txBep20 = txNet === 'BEP-20';
+        // Real on-chain hash validation per chain — never render dead explorer links.
+        // BSC: 0x + 64 hex. TRON: 64 hex (no 0x). Placeholders ('manual', '0x-...',
+        // backfills without a hash) must show as plain text, not a 404 link.
+        const _h = (tx.tx_hash || '').trim();
+        const _isBscHash = /^0x[0-9a-fA-F]{64}$/.test(_h);
+        const _isTronHash = /^[0-9a-fA-F]{64}$/.test(_h);
+        const _hashUsable = txBep20 ? _isBscHash : _isTronHash;
         const extIncoming = tx.tx_type === 'external_transfer' && (tx.description || '').toLowerCase().includes('incoming');
         const corpOut = tx.tx_type === 'external_transfer' && !extIncoming;
         const linkedFee = (corpOut && tx.tx_hash && tx.tx_hash in feeByHash) ? feeByHash[tx.tx_hash] : null;
@@ -3732,16 +3856,37 @@ window.renderUsdtTxRows = function(filter) {
             || tx.tx_type === 'purchase'
             || extIncoming;
         const txLabelMap = {
-            'payout':              isKo ? '회원 지갑 지급' : 'Payout to Member',
-            'withdrawal':          isKo ? '외부 출금' : 'Withdraw to External',
-            'deposit':             isKo ? '회원 입금' : 'Member Deposit',
-            'internal_payout':     isKo ? '내부 송금' : 'Internal Send',
-            'internal_receive':    isKo ? '내부 수신' : 'Internal Receive',
-            'purchase':            isKo ? '구매 정산' : 'Purchase',
-            'wallet_issuance_fee': isKo ? '지갑 발급' : 'Wallet Issuance',
-            'external_transfer':   extIncoming
+            'payout':                       isKo ? '회원 지갑 지급' : 'Payout to Member',
+            'withdrawal':                   isKo ? '외부 출금' : 'Withdraw to External',
+            'deposit':                      isKo ? '회원 입금' : 'Member Deposit',
+            'internal_payout':              isKo ? '내부 송금' : 'Internal Send',
+            'internal_receive':             isKo ? '내부 수신' : 'Internal Receive',
+            'purchase':                     isKo ? '구매 정산' : 'Purchase',
+            'wallet_issuance_fee':          isKo ? '지갑 발급' : 'Wallet Issuance',
+            'external_transfer':            extIncoming
                 ? (isKo ? '회사 수신 (외부→회사)' : 'Corp Incoming (Ext→Corp)')
                 : (isKo ? '회사 송금 (회사→외부)' : 'Corp Outgoing (Corp→Ext)'),
+            'agent_fee_income':             isKo ? '에이전트 수수료 수입' : 'Agent Fee Income',
+            'cashout_commission':           isKo ? '캐시아웃 수수료' : 'Cashout Commission',
+            'center_operational_cost':      isKo ? '센터 운영비' : 'Center Operational Cost',
+            'usdt_telox_fee':               isKo ? 'USDT 텔록스 수수료' : 'USDT TeloX Fee',
+            'usdt_center_fee':              isKo ? 'USDT 센터 수수료' : 'USDT Center Fee',
+            'commission':                   isKo ? '추천 수수료' : 'Sponsor Commission',
+            'center_bonus':                 isKo ? '센터 보너스' : 'Center Bonus',
+            'branch_bonus':                 isKo ? '지사 보너스' : 'Branch Bonus',
+            'daily_dividend':               isKo ? '일일 배당' : 'Daily Dividend',
+            'rank_bonus':                   isKo ? '직급 보너스' : 'Rank Bonus',
+            'coin_airdrop':                 isKo ? '코인 에어드랍' : 'Coin Airdrop',
+            'wallet_issuance':              isKo ? '지갑 발급' : 'Wallet Issuance',
+            'wallet_replacement':           isKo ? '지갑 교체' : 'Wallet Replacement',
+            'wallet_freeze_archived':       isKo ? '지갑 동결/보관' : 'Wallet Freeze/Archive',
+            'wallet_replaced':              isKo ? '지갑 교체 완료' : 'Wallet Replaced',
+            'auto_issue_usdt_wallet':       isKo ? '자동 USDT 지갑 발급' : 'Auto USDT Wallet Issuance',
+            'cashout_commission':           isKo ? '캐시아웃 수수료' : 'Cashout Commission',
+            'usdt_telox_fee':               isKo ? 'USDT 텔록스 수수료' : 'USDT TeloX Fee',
+            'usdt_center_fee':              isKo ? 'USDT 센터 수수료' : 'USDT Center Fee',
+            'center_operational_cost':      isKo ? '센터 운영비' : 'Center Operational Cost',
+            'agent_fee_income':             isKo ? '에이전트 수수료 수입' : 'Agent Fee Income',
         };
         const typeLabel = txLabelMap[tx.tx_type] || tx.tx_type;
         const typeHintMap = {
@@ -3754,19 +3899,32 @@ window.renderUsdtTxRows = function(filter) {
             'internal_payout': isKo ? '회사 → 회원 (내부 이체)' : 'Corporate → member (internal transfer)',
             'internal_receive': isKo ? '회원 → 회사 (내부 이체)' : 'Member → corporate (internal transfer)',
             'purchase': isKo ? '주문 구매 대금 정산' : 'Order purchase settlement',
+            'agent_fee_income': isKo ? '센터장에게 지급되는 운영비 수입 (5%)' : 'Center head operational income (5%)',
+            'cashout_commission': isKo ? '텔록스 수수료 10% (현금 지갑 재구매)' : 'TeloX fee 10% (cash wallet repurchase)',
+            'center_operational_cost': isKo ? '센터 운영비 5% (회원 부담)' : 'Center operational cost 5% (member charged)',
+            'usdt_telox_fee': isKo ? 'USDT 텔록스 수수료 3%' : 'USDT TeloX fee 3%',
+            'usdt_center_fee': isKo ? 'USDT 센터 수수료 2%' : 'USDT Center fee 2%',
+            'commission': isKo ? '스폰서 추천 수수료 10% (하우스 계정)' : 'Sponsor commission 10% (house account)',
+            'center_bonus': isKo ? '센터 보너스 3% (하우스 계정)' : 'Center bonus 3% (house account)',
+            'branch_bonus': isKo ? '지사 보너스 2% (하우스 계정)' : 'Branch bonus 2% (house account)',
+            'daily_dividend': isKo ? '일일 배당 30% (전체 회원 분배)' : 'Daily dividend 30% (distributed to all)',
+            'rank_bonus': isKo ? '직급 보너스 (하우스 계정)' : 'Rank bonus (house account)',
+            'coin_airdrop': isKo ? '코인 에어드랍 (구매 금액별 차등)' : 'Coin airdrop (by purchase amount)',
         };
         const typeHint = typeHintMap[tx.tx_type] || '';
         const typeColor = isIncoming ? 'var(--accent-green)' : 'var(--accent-red)';
         const sign = isIncoming ? '+' : '-';
-        const explorerTxUrl = (txBep20 ? 'https://bscscan.com/tx/' : 'https://tronscan.org/#/transaction/') + (tx.tx_hash || '');
+        const explorerTxUrl = (txBep20 ? 'https://bscscan.com/tx/' : 'https://tronscan.org/#/transaction/') + (_h || '');
         const netBadge = `<span style="font-size:0.58rem; font-weight:700; padding:1px 6px; border-radius:8px; margin-left:4px; background:${txBep20 ? 'rgba(240,185,11,0.15)' : 'rgba(199,139,74,0.15)'}; color:${txBep20 ? '#F0B90B' : '#c78b4a'}; border:1px solid ${txBep20 ? 'rgba(240,185,11,0.4)' : 'rgba(199,139,74,0.4)'};">${txNet}</span>`;
-        const hashDisplay = tx.tx_hash ? `
+        const hashDisplay = _hashUsable ? `
             <div style="display:flex; align-items:center; gap:4px; font-family:monospace; font-size:0.65rem;">
-                <span>${tx.tx_hash.slice(0, 10)}...${tx.tx_hash.slice(-10)}</span>
-                <button class="icon-btn" style="padding:1px 4px; font-size:0.5rem;" onclick="copyText('${tx.tx_hash}')">📋</button>
+                <span>${_h.slice(0, 10)}...${_h.slice(-10)}</span>
+                <button class="icon-btn" style="padding:1px 4px; font-size:0.5rem;" onclick="copyText('${_h}')">📋</button>
                 <a href="${explorerTxUrl}" target="_blank" rel="noopener noreferrer" style="font-size:0.58rem; color:var(--accent-blue); text-decoration:none; font-weight:600; white-space:nowrap;">🔍 ${txBep20 ? 'BscScan' : 'TronScan'}</a>
             </div>
-        ` : '-';
+        ` : (tx.tx_hash ? `
+            <div style="font-family:monospace; font-size:0.62rem; color:var(--text-secondary);" title="${tx.tx_hash}">${(tx.tx_hash || '').slice(0, 14)}… <span style="font-size:0.55rem; padding:1px 5px; border-radius:8px; background:rgba(255,193,7,0.12); color:#b45309; border:1px solid rgba(255,193,7,0.3);">${isKo ? '오프체인 기록' : 'off-chain record'}</span></div>
+        ` : '-');
         const cpList = Array.isArray(tx.counterparty) ? tx.counterparty : (tx.counterparty ? [tx.counterparty] : []);
         const cp = cpList[0] || null;
         const walletTypeLabel = cp ? (cp.wallet_type === 'registered_bep20' ? (isKo ? '등록 BEP-20 지갑' : 'Registered BEP-20')
@@ -3786,17 +3944,18 @@ window.renderUsdtTxRows = function(filter) {
         const gasId = `gas-${tx.id}`;
         const gasTrigger = isIncoming
             ? `<span style="font-size:0.6rem; color:var(--text-secondary);">${isKo ? '송금자 부담' : 'Sender paid'}</span>`
-            : (tx.tx_hash && tx.tx_hash !== 'manual' && tx.tx_hash !== 'pending_trx' && tx.tx_hash !== 'manual_override' ? `
+            : (_hashUsable ? `
                 <div id="${gasId}">
                     <button class="btn-outline" style="padding:2px 6px; font-size:0.55rem; border:1px solid rgba(255,183,77,0.3); background:rgba(255,183,77,0.05); color:var(--accent-gold);" onclick="inspectOnChainFee('${tx.tx_hash}', '${gasId}')">
                         🔍 ${isKo ? '가스 확인' : 'Check Gas'}
                     </button>
                 </div>
             ` : '<span style="font-size:0.65rem; color:var(--text-secondary);">N/A</span>');
-        return `<tr style="border-bottom: 1px solid var(--border-light);">
+        const pendingBadge = tx.pending ? `<span style="font-size:0.55rem; font-weight:700; padding:1px 6px; border-radius:8px; margin-left:4px; background:rgba(199,139,74,0.2); color:#f0c987; border:1px solid rgba(199,139,74,0.5);">${isKo ? '⏳ 매칭 대기' : '⏳ AWAITING MATCH'}</span>` : '';
+        return `<tr style="border-bottom: 1px solid var(--border-light);${tx.pending ? ' background:rgba(199,139,74,0.05);' : ''}">
             <td style="padding:8px; font-size:0.65rem; color:var(--text-secondary); white-space:nowrap;">${tx.created_at ? new Date(tx.created_at).toLocaleString() : ''}</td>
             <td style="padding:8px;">
-                <div style="font-weight:600;font-size:0.8rem;">${tx.full_name || 'N/A'}</div>
+                <div style="font-weight:600;font-size:0.8rem;">${tx.full_name || 'N/A'}${pendingBadge}</div>
                 <div style="font-size:0.65rem;color:var(--text-secondary)">${tx.user_email || ''}</div>
             </td>
             <td style="padding:8px;"><span style="font-size:0.65rem;font-weight:bold;color:${typeColor};text-transform:uppercase;" title="${typeHint}">${typeLabel}</span>${netBadge}</td>

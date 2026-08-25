@@ -8,7 +8,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
-from usdt_wallet import usdt_router, start_background_sync, CORPORATE_WALLET_ADDRESS
+from usdt_wallet import (usdt_router, start_background_sync, CORPORATE_WALLET_ADDRESS,
+                         WALLET_ISSUANCE_TOTAL)
+from usdt_wallet import usdt_maintenance_active, usdt_maintenance_guard
 import database, models, schemas, crud, auth, telox_logic as logic, storage
 import os, shutil, uuid
 
@@ -616,6 +618,25 @@ def patch_me(req: schemas.MemberUpdate, db: Session = Depends(database.get_db), 
             raise HTTPException(status_code=400, detail="Invalid USDT TRC20 wallet address format. Must be a 34-character address starting with 'T'.")
         req.usdt_wallet_address = addr
 
+    # Validate external sending wallet addresses (used to identify USDT
+    # deposits): TRC-20 must be a 34-char 'T' base58 address; BEP-20/ERC-20
+    # must be a 0x EVM address.
+    if req.trc20_address is not None:
+        trc = req.trc20_address.strip()
+        if trc and not is_valid_trc20(trc):
+            raise HTTPException(status_code=400, detail="Invalid TRC-20 sending address format. Must be a 34-character address starting with 'T'.")
+        req.trc20_address = trc or None
+    if req.bep20_address is not None:
+        bep = req.bep20_address.strip()
+        if bep and not is_valid_evm_address(bep):
+            raise HTTPException(status_code=400, detail="Invalid BEP-20 sending address format. Must be a 0x address (42 characters).")
+        req.bep20_address = bep or None
+    if req.erc20_address is not None:
+        erc = req.erc20_address.strip()
+        if erc and not is_valid_evm_address(erc):
+            raise HTTPException(status_code=400, detail="Invalid ERC-20 sending address format. Must be a 0x address (42 characters).")
+        req.erc20_address = erc or None
+
     if req.full_name is not None: current_user.full_name = req.full_name
     if req.country is not None: current_user.country = req.country
     if req.phone is not None: current_user.phone = req.phone
@@ -999,8 +1020,27 @@ def is_valid_trc20(address: str) -> bool:
     base58_chars = set("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
     return all(c in base58_chars for c in address)
 
+
+def is_valid_evm_address(address: str) -> bool:
+    a = (address or "").strip()
+    return bool(a) and a.startswith("0x") and len(a) == 42 and all(c in "0123456789abcdefABCDEF" for c in a[2:])
+
+
+def member_payout_destination(member):
+    """Resolve on-chain payout destination as (address, network).
+    Prefers APPROVED wallets; TRC-20 and BEP-20 treated equally."""
+    trc = (member.usdt_wallet_address or "").strip() or (member.usdt_deposit_address or "").strip()
+    trc_ok = trc and is_valid_trc20(trc) and (member.usdt_wallet_status == "APPROVED" or member.usdt_deposit_address == trc)
+    if trc_ok:
+        return trc, "TRC-20"
+    bep = (member.usdt_bep20_wallet_address or "").strip() or (member.usdt_bep20_deposit_address or "").strip()
+    if bep and is_valid_evm_address(bep) and member.usdt_bep20_wallet_status == "APPROVED":
+        return bep, "BEP-20"
+    return "", ""
+
 @app.post("/api/wallet/request-payout")
 def request_payout(req: dict, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    usdt_maintenance_guard()
     amount = Decimal(str(req.get("amount", 0)))
     MIN_PAYOUT_AMOUNT = Decimal("100.00")
     if amount <= 0:
@@ -1008,18 +1048,20 @@ def request_payout(req: dict, db: Session = Depends(database.get_db), current_us
     if amount < MIN_PAYOUT_AMOUNT:
         raise HTTPException(status_code=400, detail=f"Minimum payout request amount is ${float(MIN_PAYOUT_AMOUNT)} USD")
 
-    # If the user has an approved on-chain wallet, they receive USDT. Otherwise they receive manual cash.
-    has_onchain_wallet = current_user.usdt_deposit_address is not None and current_user.usdt_wallet_status == "APPROVED"
+    # Approved on-chain wallet on either network (TRC-20 or BEP-20) -> USDT payout.
+    trc_ok = current_user.usdt_deposit_address is not None and current_user.usdt_wallet_status == "APPROVED"
+    bep_ok = current_user.usdt_bep20_deposit_address is not None and current_user.usdt_bep20_wallet_status == "APPROVED"
+    # Also consider registered external wallets (e.g., wcl392700 has BEP20 external but no custodial deposit)
+    has_reg_trc = bool((current_user.usdt_wallet_address or "").strip())
+    has_reg_bep = bool((current_user.usdt_bep20_wallet_address or "").strip()) and current_user.usdt_bep20_wallet_status == "APPROVED"
+    has_onchain_wallet = trc_ok or bep_ok or has_reg_trc or has_reg_bep
 
+    payout_network = None
+    wallet_addr = ""
     if has_onchain_wallet:
-        wallet_addr = (current_user.usdt_wallet_address or '').strip()
-        if not wallet_addr:
-            wallet_addr = (current_user.usdt_deposit_address or '').strip()
-            current_user.usdt_wallet_address = wallet_addr
+        wallet_addr, payout_network = member_payout_destination(current_user)
         if not wallet_addr:
             raise HTTPException(status_code=400, detail="You have not provided your USDT receiving wallet address")
-        if not is_valid_trc20(wallet_addr):
-            raise HTTPException(status_code=400, detail="Invalid USDT TRC20 wallet address format")
 
     if current_user.is_frozen:
         raise HTTPException(status_code=403, detail="Your account is frozen. Withdrawals and payouts are disabled.")
@@ -1052,8 +1094,9 @@ def request_payout(req: dict, db: Session = Depends(database.get_db), current_us
         from usdt_wallet import WALLET_API_URL, CORPORATE_WALLET_INDEX
 
         try:
+            _withdraw_path = "/wallet/bep20/withdraw" if payout_network == "BEP-20" else "/wallet/withdraw"
             resp = http_requests.post(
-                f"{WALLET_API_URL}/wallet/withdraw",
+                f"{WALLET_API_URL}{_withdraw_path}",
                 json={
                     "from_index": CORPORATE_WALLET_INDEX,
                     "to_address": wallet_addr,
@@ -1156,6 +1199,51 @@ def request_payout(req: dict, db: Session = Depends(database.get_db), current_us
         db.commit()
         return {"message": "Payout request submitted successfully. It will be reviewed and processed manually."}
 
+@app.get("/api/wallet/exchange-fee")
+def get_exchange_fee(current_user: models.Member = Depends(get_current_member)):
+    """Current cash->USDT exchange fee. Rate is operational and may change;
+    the UI must not hardcode or advertise it."""
+    from usdt_wallet import WALLET_ISSUANCE_GAS_USD  # noqa: ensure module import path warm
+    return {"fee_pct": 0.02}
+
+@app.post("/api/wallet/exchange-cash-to-usdt")
+def exchange_cash_to_usdt(req: dict, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
+    """Internal exchange: convert Cash Wallet balance into USDT (crypto_wallet) ledger balance at a 2% fee."""
+    amount = Decimal(str(req.get("amount", 0)))
+    MIN_EXCHANGE_AMOUNT = Decimal("100.00")
+    EXCHANGE_FEE_PCT = Decimal("0.02")
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Exchange amount must be greater than 0")
+    if amount < MIN_EXCHANGE_AMOUNT:
+        raise HTTPException(status_code=400, detail=f"Minimum exchange amount is ${float(MIN_EXCHANGE_AMOUNT):.2f}")
+    cash_balance = Decimal(str(current_user.cash_wallet or 0))
+    if cash_balance < amount:
+        raise HTTPException(status_code=400, detail=f"Insufficient Cash Wallet balance. Available: ${float(cash_balance):.2f}")
+
+    fee = (amount * EXCHANGE_FEE_PCT).quantize(Decimal("0.01"))
+    net_usdt = (amount - fee).quantize(Decimal("0.01"))
+
+    current_user.cash_wallet = (cash_balance - amount).quantize(Decimal("0.01"))
+    current_user.crypto_wallet = (Decimal(str(current_user.crypto_wallet or 0)) + net_usdt).quantize(Decimal("0.000001"))
+
+    db.add(models.Transaction(
+        member_id=current_user.id,
+        tx_type="CASH_USDT_EXCHANGE",
+        amount=-float(amount),
+        currency="USD",
+        description=f"Cash->USDT exchange: ${float(amount):.2f} at 2% fee (${float(fee):.2f}) credited {float(net_usdt):.2f} USDT"
+    ))
+    db.commit()
+
+    return {
+        "message": f"Exchanged ${float(amount):.2f} -> {float(net_usdt):.2f} USDT (fee ${float(fee):.2f}).",
+        "usdt_credited": float(net_usdt),
+        "fee_charged": float(fee),
+        "cash_wallet": float(current_user.cash_wallet),
+        "crypto_wallet": float(current_user.crypto_wallet),
+    }
+
+
 @app.get("/api/wallet/payout-requests")
 def get_my_payout_requests(db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     reqs = db.query(models.PayoutRequest).filter(models.PayoutRequest.member_id == current_user.id).order_by(models.PayoutRequest.requested_at.desc()).all()
@@ -1185,12 +1273,19 @@ def admin_process_payout(payout_id: UUID, req: dict, db: Session = Depends(datab
     payout = db.query(models.PayoutRequest).filter(models.PayoutRequest.id == payout_id).first()
     if not payout:
         raise HTTPException(status_code=404, detail="Payout request not found")
+    if payout.status != 'PENDING':
+        raise HTTPException(status_code=409, detail=f"Payout request already processed (current status: {payout.status})")
 
     status = req.get("status") # "PAID" or "REJECTED"
     notes = req.get("notes")
     member = payout.member
-    has_onchain_wallet = member.usdt_deposit_address is not None and member.usdt_wallet_status == "APPROVED"
-
+    has_onchain_wallet = (
+        (member.usdt_deposit_address is not None and member.usdt_wallet_status == "APPROVED")
+        or (member.usdt_bep20_deposit_address is not None and member.usdt_bep20_wallet_status == "APPROVED")
+        or bool((member.usdt_wallet_address or "").strip())
+        or (bool((member.usdt_bep20_wallet_address or "").strip()) and member.usdt_bep20_wallet_status == "APPROVED")
+    )
+    payout_network = None
     if status == "PAID":
         # Calculate gross amount and fees based on wallet status (8% fee for on-chain, 10% for cash)
         factor = Decimal('0.92') if has_onchain_wallet else Decimal('0.90')
@@ -1208,7 +1303,8 @@ def admin_process_payout(payout_id: UUID, req: dict, db: Session = Depends(datab
         
         if has_onchain_wallet:
             # Validate member has an on-chain registered wallet address for receiving USDT
-            if not member.usdt_wallet_address:
+            dest_addr, payout_network = member_payout_destination(member)
+            if not dest_addr:
                 raise HTTPException(status_code=400, detail=f"Member {member.email} does not have a registered USDT receiving address in their profile. They must set it before payout can be approved.")
 
             # ── Step 1: Send USDT on-chain from Corporate Wallet to member's registered wallet address ──
@@ -1216,11 +1312,12 @@ def admin_process_payout(payout_id: UUID, req: dict, db: Session = Depends(datab
             from usdt_wallet import WALLET_API_URL, CORPORATE_WALLET_INDEX
 
             try:
+                _withdraw_path = "/wallet/bep20/withdraw" if payout_network == "BEP-20" else "/wallet/withdraw"
                 resp = http_requests.post(
-                    f"{WALLET_API_URL}/wallet/withdraw",
+                    f"{WALLET_API_URL}{_withdraw_path}",
                     json={
                         "from_index": CORPORATE_WALLET_INDEX,
-                        "to_address": member.usdt_wallet_address,
+                        "to_address": dest_addr,
                         "amount": float(net_payout)
                     },
                     timeout=30
@@ -1370,6 +1467,21 @@ def admin_manual_payout(req: dict, db: Session = Depends(database.get_db), curre
     member = db.query(models.Member).filter(models.Member.id == member_id).first()
     if not member:
         raise HTTPException(status_code=404, detail="Member not found")
+
+    # Duplicate-submission guard: reject an identical manual payout for the
+    # same member processed within the last 90 seconds (double-click / retry).
+    _dup_window = datetime.now(timezone.utc) - timedelta(seconds=90)
+    _recent_dup = db.query(models.PayoutRequest).filter(
+        models.PayoutRequest.member_id == member.id,
+        models.PayoutRequest.status == "PAID",
+        models.PayoutRequest.requested_at >= _dup_window,
+    ).first()
+    if _recent_dup:
+        raise HTTPException(
+            status_code=409,
+            detail=f"A payout for this member was just processed at {_recent_dup.requested_at.strftime('%H:%M:%S')} UTC. "
+                   f"Wait 90 seconds before submitting another to avoid duplicates.",
+        )
 
     payout_type = req.get("payout_type", "fixed") # "all" or "fixed"
     wallet_dec = Decimal(str(member.cash_wallet)).quantize(Decimal('0.01'))
@@ -1610,6 +1722,7 @@ def admin_get_users(page: int = 1, per_page: int = 50, q: str = "", db: Session 
             "issuance_status": ir.status if ir else None,
             "issuance_network": (ir.network if ir else None) or "TRC-20",
             "issuance_external_from": ir.external_from_address if ir else None,
+            "issuance_expected_amount": float(ir.expected_amount or WALLET_ISSUANCE_TOTAL) if ir else None,
             "issuance_deposit_tx": (ir.deposit_tx_hash or "")[:16] if ir and ir.deposit_tx_hash else None
         })
     return {
@@ -1800,7 +1913,7 @@ def send_checkout_admin_email(order: models.Order, member: models.Member, db: Se
                 <tr>
                     <td><strong>New Money (External)</strong></td>
                     <td>${float(order.pay_new_money or 0):.2f}</td>
-                    <td>${float(order.fee_new_money or 0):.2f} (7%)</td>
+                    <td>${float(order.fee_new_money or 0):.2f} (10%)</td>
                     <td>${new_money_total:.2f}</td>
                 </tr>
                 <tr style="font-weight: bold; background-color: #eaf2ff;">
@@ -1838,12 +1951,25 @@ def checkout(req: schemas.CheckoutRequest, db: Session = Depends(database.get_db
         total += subtotal
         order_items_resp.append({"product_id": product.id, "product_name": product.name_en, "quantity": item.quantity, "unit_price": float(product.price), "subtotal": float(subtotal)})
     order.total_amount = total
-    order.points_earned = float(total) * 1.0
+    # Points program deprecated — no longer awarded on new orders.
+    order.points_earned = 0
 
     # Read breakdown from request
     pay_new_money = Decimal(str(req.pay_new_money or 0.0))
     pay_cash_wallet = Decimal(str(req.pay_cash_wallet or 0.0))
     pay_usdt_wallet = Decimal(str(req.pay_usdt_wallet or 0.0))
+    external_from_address = (getattr(req, 'external_from_address', None) or "").strip()
+
+    # USDT maintenance guard: block ONLY on-chain USDT-wallet payments (they
+    # would sweep into the drained corporate wallet). New-Money orders remain
+    # allowed — they become PENDING and Admin confirms after receiving payment
+    # (physical cash or external USDT to the new corporate wallet).
+    if usdt_maintenance_active() and pay_usdt_wallet > 0:
+        raise HTTPException(
+            status_code=503,
+            detail="Paying with your USDT wallet balance is temporarily paused during USDT system maintenance. "
+                   "Please pay with your Cash Wallet, or place the order with the New Money option and send payment as instructed — Admin will confirm it.",
+        )
 
     # Backward compatibility with old payment_method format
     if pay_new_money == 0 and pay_cash_wallet == 0 and pay_usdt_wallet == 0:
@@ -1865,7 +1991,7 @@ def checkout(req: schemas.CheckoutRequest, db: Session = Depends(database.get_db
     USDT_TELOX_PCT = Decimal('0.03')
     USDT_CENTER_PCT = Decimal('0.02')
 
-    NEW_MONEY_FEE_PCT = Decimal('0.07')
+    NEW_MONEY_FEE_PCT = Decimal('0.10')
 
     # Calculate fees for Cash & USDT portions
     fee_cash_wallet = pay_cash_wallet * CASH_FEE_PCT
@@ -1887,6 +2013,12 @@ def checkout(req: schemas.CheckoutRequest, db: Session = Depends(database.get_db
     order.pay_new_money = pay_new_money
     order.pay_cash_wallet = pay_cash_wallet
     order.pay_usdt_wallet = pay_usdt_wallet
+    # Persist external sending wallet for audit (pay_new_money flow)
+    if hasattr(order, 'external_from_address'):
+        try:
+            order.external_from_address = external_from_address or None
+        except Exception:
+            pass
     order.fee_new_money = fee_new_money
     order.fee_cash_wallet = fee_cash_wallet
     order.fee_usdt_wallet = fee_usdt_wallet
@@ -2106,12 +2238,13 @@ def get_checkout_wallet_info(db: Session = Depends(database.get_db), current_use
         print(f"Error syncing USDT on checkout info: {e}")
         
     return {
+        "maintenance": usdt_maintenance_active(),
         "cash_wallet_balance": float(current_user.cash_wallet or 0.0),
         "usdt_wallet_balance": float(current_user.crypto_wallet or 0.0),
         "fee_rates": {
             "cash_wallet": 0.15,
             "usdt_wallet": 0.05,
-            "new_money": 0.07
+            "new_money": 0.10
         }
     }
 
@@ -2311,24 +2444,24 @@ def admin_update_order(order_id: UUID, req: schemas.OrderUpdate, db: Session = D
 
             # If there was a New Money portion, credit Center Head fee and log transactions now on completion
             if order.pay_new_money > 0:
-                NEW_TELOX_PCT = Decimal('0.05')
-                NEW_CENTER_PCT = Decimal('0.02')
+                NEW_TELOX_PCT = Decimal('0.07')
+                NEW_CENTER_PCT = Decimal('0.03')
                 new_money_val = Decimal(str(order.pay_new_money))
-                
+
                 db.add(models.Transaction(
                     member_id=member.id,
                     order_id=order_id,
                     tx_type='NEW_MONEY_TELOX_FEE',
                     amount=-new_money_val * NEW_TELOX_PCT,
-                    description=f'5% TeloX Fee for New Money portion'
+                    description=f'7% TeloX Fee for New Money portion'
                 ))
-                
+
                 db.add(models.Transaction(
                     member_id=member.id,
                     order_id=order_id,
                     tx_type='NEW_MONEY_CENTER_FEE',
                     amount=-new_money_val * NEW_CENTER_PCT,
-                    description=f'2% Center Fee for New Money portion'
+                    description=f'3% Center Fee for New Money portion'
                 ))
                 
                 if member.center:
@@ -2740,33 +2873,51 @@ def admin_impersonate_member(user_id: UUID, db: Session = Depends(database.get_d
 @app.put("/api/profile/wallet-address")
 def update_wallet_address(req: dict, db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     address = req.get("usdt_wallet_address", "").strip()
-    if not is_valid_trc20(address):
-        raise HTTPException(status_code=400, detail="Invalid USDT TRC20 wallet address format")
+    _is_bep = is_valid_evm_address(address)
+    _is_trc = is_valid_trc20(address)
+    if not _is_trc and not _is_bep:
+        raise HTTPException(status_code=400, detail="Invalid USDT wallet address format. Use TRC-20 (T...) or BEP-20 (0x...).")
+    if _is_bep:
+        current_user.usdt_bep20_wallet_address = address
+        current_user.usdt_bep20_wallet_status = "APPROVED"
+        db.commit()
+        return {"message": "External BEP-20 wallet address updated", "usdt_wallet_address": current_user.usdt_bep20_wallet_address, "network": "BEP-20"}
     current_user.usdt_wallet_address = address
     current_user.usdt_wallet_status = "APPROVED"
     db.commit()
-    return {"message": "Wallet address updated", "usdt_wallet_address": current_user.usdt_wallet_address}
+    return {"message": "External TRC-20 wallet address updated", "usdt_wallet_address": current_user.usdt_wallet_address, "network": "TRC-20"}
 
 @app.post("/api/profile/request-wallet-address")
 def request_wallet_address(req: dict = Body(default={}), db: Session = Depends(database.get_db), current_user: models.Member = Depends(get_current_member)):
     from usdt_wallet import (
-        get_or_create_wallet, allocate_bep20_bnb, CORPORATE_WALLET_ADDRESS, CORPORATE_BEP20_WALLET_ADDRESS,
-        CORPORATE_WALLET_ISSUANCE_FEE,
+        get_or_create_wallet, allocate_issuance_gas,
+        CORPORATE_TRC20_RECEIVE_ADDRESS, CORPORATE_BEP20_RECEIVE_ADDRESS,
+        WALLET_ISSUANCE_TOTAL, WALLET_ISSUANCE_HOUSE_FEE,
+        WALLET_ISSUANCE_GAS_USD, WALLET_ISSUANCE_USDT_CREDIT,
     )
     network = str(req.get("network") or "").strip().upper() or "TRC-20"
     if network not in ("TRC-20", "BEP-20"):
         raise HTTPException(status_code=400, detail="Invalid network. Choose 'TRC-20' or 'BEP-20'.")
 
+    # ── Determine existing wallet state on the requested network ──
     if network == "BEP-20":
-        if current_user.usdt_bep20_deposit_address and current_user.usdt_bep20_deposit_address.strip():
-            raise HTTPException(status_code=400, detail="BEP-20 USDT wallet is already issued")
-        corp_addr = CORPORATE_BEP20_WALLET_ADDRESS
+        corp_addr = CORPORATE_BEP20_RECEIVE_ADDRESS
         wallet_status_field = "usdt_bep20_wallet_status"
+        wallet_addr_field = "usdt_bep20_wallet_address"
+        existing_addr = (current_user.usdt_bep20_deposit_address or "").strip()
     else:
-        if current_user.usdt_deposit_address and current_user.usdt_deposit_address.strip():
-            raise HTTPException(status_code=400, detail="USDT wallet is already issued")
-        corp_addr = CORPORATE_WALLET_ADDRESS
+        corp_addr = CORPORATE_TRC20_RECEIVE_ADDRESS
         wallet_status_field = "usdt_wallet_status"
+        wallet_addr_field = "usdt_wallet_address"
+        existing_addr = (current_user.usdt_deposit_address or "").strip()
+
+    # A member who ever held a platform wallet (either network, old/frozen/attacked
+    # or retired) qualifies for a FREE re-issue — incident remediation. We never
+    # double-charge members for our security fault.
+    had_prior_wallet = bool(
+        (current_user.usdt_deposit_address or "").strip()
+        or (current_user.usdt_bep20_deposit_address or "").strip()
+    )
 
     # Existing pending issuance request should be surfaced instead of duplicated
     # (scoped to the requested network so a pending BEP-20 doesn't hijack a TRC-20 request)
@@ -2780,134 +2931,259 @@ def request_wallet_address(req: dict = Body(default={}), db: Session = Depends(d
             "message": "Your USDT wallet issuance request is pending approval. Please send USDT to the corporate wallet to complete your request.",
             "usdt_wallet_status": getattr(current_user, wallet_status_field) or "REQUESTED",
             "network": existing_req.network or "TRC-20",
-            "corporate_wallet_address": CORPORATE_BEP20_WALLET_ADDRESS if (existing_req.network or "TRC-20") == "BEP-20" else CORPORATE_WALLET_ADDRESS,
-            "amount_required": 110.00,
+            "corporate_wallet_address": CORPORATE_BEP20_RECEIVE_ADDRESS if (existing_req.network or "TRC-20") == "BEP-20" else CORPORATE_TRC20_RECEIVE_ADDRESS,
+            "amount_required": float(existing_req.expected_amount or WALLET_ISSUANCE_TOTAL),
             "request_status": existing_req.status,
             "external_from_address": existing_req.external_from_address
         }
 
-    # Check minimum cash wallet balance of $100
-    cash_balance = Decimal(str(current_user.cash_wallet or 0))
-    if cash_balance < Decimal("100.00"):
-        # External-payment flow: member sends $110 USDT from their external wallet to the
-        # corporate wallet. $100 credits their new wallet, $10 is the corporate setup fee.
-        external_from = str(req.get("external_from_address") or "").strip()
-        if network == "BEP-20":
-            valid_ext = bool(external_from) and external_from.startswith("0x") and len(external_from) == 42
-            addr_type_label = "BEP-20 (0x...) address"
-        else:
-            valid_ext = bool(external_from) and len(external_from) == 34 and external_from[0] == "T"
-            addr_type_label = "TRC-20 (T...) address"
-        if not valid_ext:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Your Current Wallet balance (${float(cash_balance):.2f}) is below $100.00. You can instead send $110.00 USDT from your external wallet to the TeloX corporate wallet to get your wallet issued. Please enter the external {addr_type_label} you will send from."
-            )
-        if external_from.lower() == corp_addr.lower():
-            raise HTTPException(status_code=400, detail="You cannot use the TeloX corporate wallet as the source address.")
+    # A current, ACTIVE wallet on this network is already usable — return it no-op,
+    # BUT only when it is a post-incident ("new") wallet. Wallets issued/re-created
+    # with legacy derivation indices (<1000) and no WALLET_REPLACED record are
+    # treated as not-yet-reissued so the member falls through to the FREE Path-B
+    # re-issue below instead of being stuck in an invisible-wallet toast loop.
+    if existing_addr and getattr(current_user, wallet_status_field) == "APPROVED":
+        _replaced_tx = db.query(models.Transaction).filter(
+            models.Transaction.member_id == current_user.id,
+            models.Transaction.tx_type == "WALLET_REPLACED",
+            models.Transaction.description.like(f"%{network}%"),
+        ).first()
+        _idx_field = "usdt_bep20_derivation_index" if network == "BEP-20" else "usdt_derivation_index"
+        _cur_idx = getattr(current_user, _idx_field)
+        if _replaced_tx is not None or (_cur_idx is not None and _cur_idx >= 1000):
+            return {
+                "message": "Your USDT wallet is already active on this network.",
+                "usdt_wallet_status": "APPROVED",
+                "network": network,
+                "deposit_address": existing_addr,
+                "address": (getattr(current_user, wallet_addr_field) or "").strip() or existing_addr,
+            }
+        # Legacy/pre-incident wallet still attached: continue to free re-issue.
 
-        issuance_req = models.WalletIssuanceRequest(
-            member_id=current_user.id,
-            status="PENDING_DEPOSIT",
-            network=network,
-            expected_amount=Decimal("110.00"),
-            credited_amount=Decimal("100.00"),
-            fee_amount=Decimal("10.00"),
-            external_from_address=external_from
-        )
-        db.add(issuance_req)
-        setattr(current_user, wallet_status_field, "REQUESTED")
+    invoice_id = f"member-{current_user.id}-bep20" if network == "BEP-20" else f"member-{current_user.id}"
+    try:
+        result = get_or_create_wallet(invoice_id, network=network)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to generate wallet: {e}")
+    address = result.get("address")
+    idx = result.get("derivation_index")
+    if not address:
+        raise HTTPException(status_code=502, detail="Wallet gateway returned no address")
+
+    new_wallet = {
+        "address": address,
+        "derivation_index": idx,
+        "network": network,
+    }
+
+    # ── PATH B — Free re-issue for members who held a wallet before the incident ──
+    if had_prior_wallet:
+        # Re-issue BOTH networks if they existed (full security upgrade)
+        networks_to_reissue = []
+        if (current_user.usdt_deposit_address or "").strip():
+            networks_to_reissue.append("TRC-20")
+        if (current_user.usdt_bep20_deposit_address or "").strip():
+            networks_to_reissue.append("BEP-20")
+
+        # If member only requests one network but has both, re-issue both
+        # If member only has one, re-issue that one
+        if network not in networks_to_reissue:
+            networks_to_reissue.append(network)
+
+        first = True
+        for net in networks_to_reissue:
+            if net == "BEP-20":
+                corp_addr = CORPORATE_BEP20_RECEIVE_ADDRESS
+                wallet_status_field = "usdt_bep20_wallet_status"
+                wallet_addr_field = "usdt_bep20_wallet_address"
+                existing_addr = (current_user.usdt_bep20_deposit_address or "").strip()
+            else:
+                corp_addr = CORPORATE_TRC20_RECEIVE_ADDRESS
+                wallet_status_field = "usdt_wallet_status"
+                wallet_addr_field = "usdt_wallet_address"
+                existing_addr = (current_user.usdt_deposit_address or "").strip()
+
+            # Use a unique invoice_id to force generation of a NEW address (not the old one)
+            # This ensures the re-issue actually creates a new address with a new derivation index
+            import time
+            reissue_suffix = f"reissue-{net}-{int(time.time())}"
+            invoice_id = f"member-{current_user.id}-{reissue_suffix}" if net == "BEP-20" else f"member-{current_user.id}-{reissue_suffix}"
+            result = get_or_create_wallet(invoice_id, network=net)
+            address = result.get("address")
+            idx = result.get("derivation_index")
+            if not address:
+                continue
+
+            old_addr = existing_addr
+            reissued = bool(old_addr) and old_addr != address
+
+            if reissued:
+                old_status = getattr(current_user, wallet_status_field) or "none"
+                db.add(models.AdminLog(
+                    admin_id=current_user.id, target_type="MEMBER", target_id=str(current_user.id),
+                    action="WALLET_FREEZE_ARCHIVED",
+                    new_value=f"{net} deposit wallet {old_addr} (status {old_status}) frozen & archived due to the 2026-08-18 incident; replaced by new wallet {address}."
+                ))
+                db.add(models.Transaction(
+                    member_id=current_user.id,
+                    tx_type="WALLET_REPLACED",
+                    amount=0,
+                    currency="USD",
+                    description=f"Wallet replaced: old {net} address {old_addr} frozen/archived -> new address {address}."
+                ))
+
+            if net == "BEP-20":
+                current_user.usdt_bep20_deposit_address = address
+                current_user.usdt_bep20_wallet_address = address
+                current_user.usdt_bep20_wallet_status = "APPROVED"
+                current_user.usdt_bep20_derivation_index = idx
+            else:
+                current_user.usdt_deposit_address = address
+                current_user.usdt_wallet_address = address
+                current_user.usdt_wallet_status = "APPROVED"
+                current_user.usdt_derivation_index = idx
+            current_user.usdt_wallet_network = net
+
+            if first:
+                current_user.crypto_wallet = (Decimal(str(current_user.crypto_wallet or 0)) + WALLET_ISSUANCE_USDT_CREDIT).quantize(Decimal("0.000001"))
+                first = False
+
+            gas_result = None
+            try:
+                gas_result = allocate_issuance_gas(current_user, db, network=net)
+            except HTTPException as ge:
+                gas_result = {"success": False, "error": ge.detail}
+
+            db.add(models.Notification(
+                member_id=current_user.id,
+                title="New USDT Wallet Ready — Old Wallet Replaced & Frozen",
+                content=f"Your previous {net} wallet was replaced with a NEW wallet due to the security upgrade. The old address is frozen. Your new deposit address is: {address}"
+            ))
+
+        db.commit()
+
+        return {
+            "message": "Your USDT wallet has been replaced with a NEW wallet!! The old wallet is frozen and archived.",
+            "usdt_wallet_status": "APPROVED",
+            "network": network,
+            "deposit_address": address,
+            "address": address,
+            "derivation_index": idx,
+            "replaced": True,
+            "old_address": old_addr,
+            "gas_setup": gas_result,
+            "free_reissue": True,
+        }
+
+    # ── PATH A — Fresh member issuance (business rule 2026-08-23) ──
+    # Cash Wallet >= $500  -> instant FREE issuance, nothing deducted.
+    # Cash Wallet <  $500  -> full $110 USDT external deposit required, confirmed before issue.
+    cash_balance = Decimal(str(current_user.cash_wallet or 0))
+    WALLET_ISSUANCE_CASH_GATE = Decimal("500.00")
+    cash_gate_met = cash_balance >= WALLET_ISSUANCE_CASH_GATE
+
+    if cash_gate_met:
+        # Gate met → issue immediately at NO charge (gas still funded on-chain).
+        current_user.crypto_wallet = (Decimal(str(current_user.crypto_wallet or 0)) + WALLET_ISSUANCE_USDT_CREDIT).quantize(Decimal("0.000001"))
+        if network == "BEP-20":
+            current_user.usdt_bep20_deposit_address = address
+            current_user.usdt_bep20_wallet_address = address
+            current_user.usdt_bep20_wallet_status = "APPROVED"
+            current_user.usdt_bep20_derivation_index = idx
+        else:
+            current_user.usdt_deposit_address = address
+            current_user.usdt_wallet_address = address
+            current_user.usdt_wallet_status = "APPROVED"
+            current_user.usdt_derivation_index = idx
         current_user.usdt_wallet_network = network
-        db.add(models.AdminLog(
-            admin_id=current_user.id,
-            target_type="MEMBER",
-            target_id=str(current_user.id),
-            action="REQUEST_USDT_WALLET",
-            new_value=f"External USDT ({network}) wallet issuance requested. Expected ${float(issuance_req.expected_amount):.2f} from {external_from} to corporate {corp_addr}. $100 credit + $10 corporate setup fee."
+
+        db.add(models.Transaction(
+            member_id=current_user.id,
+            tx_type="WALLET_ISSUANCE",
+            amount=-float(WALLET_ISSUANCE_TOTAL),
+            currency="USD",
+            description=f"FREE USDT ({network}) wallet issuance (Cash ${float(cash_balance):.2f} >= $500 gate, nothing deducted). +${float(WALLET_ISSUANCE_USDT_CREDIT):.2f} USDT credit + ${float(WALLET_ISSUANCE_GAS_USD):.2f} gas funded. New address: {address}"
         ))
+        db.add(models.AdminLog(
+            admin_id=current_user.id, target_type="MEMBER", target_id=str(current_user.id),
+            action="AUTO_GENERATE_USDT_WALLET",
+            new_value=f"USDT ({network}) wallet issued FREE (cash ${float(cash_balance):.2f} >= $500 gate; no deduction; +${float(WALLET_ISSUANCE_USDT_CREDIT):.2f} USDT ledger; ${float(WALLET_ISSUANCE_GAS_USD):.2f} gas): {address}"
+        ))
+        db.commit()
+
+        gas_result = None
+        try:
+            gas_result = allocate_issuance_gas(current_user, db, network=network)
+        except HTTPException as ge:
+            gas_result = {"success": False, "error": ge.detail}
+
         db.add(models.Notification(
             member_id=current_user.id,
-            title="USDT Wallet Issuance Requested",
-            content=f"Send {float(issuance_req.expected_amount):.0f} USDT ({network}) from your external wallet ({external_from}) to the TeloX corporate wallet {corp_addr}. Once verified by admin, $100.00 will be credited to your new USDT wallet and $10.00 covers the corporate setup fee."
+            title="USDT Wallet Activated",
+            content=f"Your TeloxLife USDT ({network}) wallet has been created. ${float(WALLET_ISSUANCE_USDT_CREDIT):.2f} was credited to your USDT wallet and ${float(WALLET_ISSUANCE_GAS_USD):.0f} in {('BNB' if network == 'BEP-20' else 'TRX')} gas was funded on-chain. Deposit address: {address}"
         ))
         db.commit()
 
         return {
-            "message": "USDT wallet issuance request submitted. Send $110.00 USDT from your external wallet to the corporate wallet to proceed.",
-            "usdt_wallet_status": "REQUESTED",
+            "message": "USDT wallet issued FREE (Cash Wallet ≥ $500)! $50 USDT credited + $50 gas funded on-chain.",
+            "usdt_wallet_status": "APPROVED",
             "network": network,
-            "corporate_wallet_address": corp_addr,
-            "amount_required": 110.00,
-            "external_from_address": external_from,
-            "request_status": "PENDING_DEPOSIT"
+            "deposit_address": address,
+            "address": address,
+            "derivation_index": idx,
+            "gas_setup": gas_result,
         }
 
-    # Auto-issue wallet via Singapore Crypto Gateway (recovers existing invoice on retry)
-    try:
-        invoice_id = f"member-{current_user.id}-bep20" if network == "BEP-20" else f"member-{current_user.id}"
-        result = get_or_create_wallet(invoice_id, network=network)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Failed to generate wallet: {e}")
-
+    # Below the $500 gate → require FULL $110 USDT external deposit, confirmed before issue.
+    external_from = str(req.get("external_from_address") or "").strip()
     if network == "BEP-20":
-        current_user.usdt_bep20_deposit_address = result["address"]
-        current_user.usdt_bep20_wallet_address = result["address"]
-        current_user.usdt_bep20_wallet_status = "APPROVED"
-        current_user.usdt_bep20_derivation_index = result.get("derivation_index")
+        valid_ext = bool(external_from) and external_from.startswith("0x") and len(external_from) == 42
+        addr_type_label = "BEP-20 (0x...) address"
     else:
-        current_user.usdt_deposit_address = result["address"]
-        current_user.usdt_wallet_address = result["address"]
-        current_user.usdt_wallet_status = "APPROVED"
-        current_user.usdt_derivation_index = result.get("derivation_index")
+        valid_ext = bool(external_from) and len(external_from) == 34 and external_from[0] == "T"
+        addr_type_label = "TRC-20 (T...) address"
+    if not valid_ext:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Your Cash Wallet (${float(cash_balance):.2f}) is below the $500 instant-issuance gate. Please enter the external {addr_type_label} you will send the full ${float(WALLET_ISSUANCE_TOTAL):.0f} USDT from."
+        )
+    if external_from.lower() == corp_addr.lower():
+        raise HTTPException(status_code=400, detail="You cannot use the TeloX corporate wallet as the source address.")
+
+    issuance_req = models.WalletIssuanceRequest(
+        member_id=current_user.id,
+        status="PENDING_DEPOSIT",
+        network=network,
+        expected_amount=WALLET_ISSUANCE_TOTAL,
+        credited_amount=WALLET_ISSUANCE_USDT_CREDIT,
+        fee_amount=WALLET_ISSUANCE_HOUSE_FEE,
+        external_from_address=external_from
+    )
+    db.add(issuance_req)
+    setattr(current_user, wallet_status_field, "REQUESTED")
     current_user.usdt_wallet_network = network
-
-    # BEP-20 BNB gas setup: $50 charged from cash wallet ($5 processing + $45 BNB
-    # sent to the new wallet so the member can transact USDT over BSC).
-    if network == "BEP-20" and not str(req.get("skip_bnb_setup") or "").strip():
-        try:
-            bnb_result = allocate_bep20_bnb(current_user, db)
-        except HTTPException as be:
-            # Wallet is issued; surface the BNB funding failure to the client and
-            # commit the issuance separately so the member still gets their wallet.
-            db.commit()
-            return {
-                "message": f"USDT wallet has been automatically issued!",
-                "usdt_wallet_status": "APPROVED",
-                "network": network,
-                "deposit_address": result["address"],
-                "derivation_index": result.get("derivation_index"),
-                "bnb_setup": {"success": False, "error": be.detail},
-                "warning": be.detail,
-            }
-    else:
-        bnb_result = None
-
-    # Admin log
-    admin_log = models.AdminLog(
+    db.add(models.AdminLog(
         admin_id=current_user.id,
         target_type="MEMBER",
         target_id=str(current_user.id),
-        action="AUTO_GENERATE_USDT_WALLET",
-        new_value=f"USDT ({network}) wallet auto-issued (cash balance: ${float(cash_balance):.2f}): {result['address']}"
-    )
-    db.add(admin_log)
-
-    # Notify member
-    notification = models.Notification(
+        action="REQUEST_USDT_WALLET",
+        new_value=f"New USDT ({network}) wallet requested (cash ${float(cash_balance):.2f} < $500 gate). Full ${float(WALLET_ISSUANCE_TOTAL):.0f} USDT expected from {external_from} to corporate {corp_addr}. Transfer memo must include member name/email."
+    ))
+    db.add(models.Notification(
         member_id=current_user.id,
-        title="USDT Wallet Activated",
-        content=f"Your TeloxLife USDT ({network}) wallet has been automatically created. Deposit address: {result['address']}. You can now receive and send USDT."
-    )
-    db.add(notification)
+        title="USDT Wallet Issuance Requested",
+        content=f"Send ${float(WALLET_ISSUANCE_TOTAL):.2f} USDT ({network}) to the TeloX corporate wallet {corp_addr} from your external wallet ({external_from}). IMPORTANT: include your name/email in the transfer memo. Once verified, ${float(WALLET_ISSUANCE_USDT_CREDIT):.0f} USDT is credited and ${float(WALLET_ISSUANCE_GAS_USD):.0f} in {('BNB' if network == 'BEP-20' else 'TRX')} gas is funded on-chain."
+    ))
     db.commit()
 
     return {
-        "message": "USDT wallet has been automatically issued!",
-        "usdt_wallet_status": "APPROVED",
+        "message": f"USDT wallet issuance requested. Send ${float(WALLET_ISSUANCE_TOTAL):.2f} USDT ({network}) from your external wallet to the corporate wallet (memo: your name/email) to complete your $110 wallet setup.",
+        "usdt_wallet_status": "REQUESTED",
         "network": network,
-        "deposit_address": result["address"],
-        "derivation_index": result.get("derivation_index"),
-        "bnb_setup": bnb_result,
+        "corporate_wallet_address": corp_addr,
+        "amount_required": float(shortfall),
+        "external_from_address": external_from,
+        "request_status": "PENDING_DEPOSIT"
     }
 
 @app.post("/api/admin/users/{user_id}/approve-wallet")
@@ -2919,12 +3195,18 @@ def approve_wallet_request(user_id: UUID, req: dict, db: Session = Depends(datab
         raise HTTPException(status_code=404, detail="User not found")
     
     address = req.get("usdt_wallet_address", "").strip()
-    if not is_valid_trc20(address):
-        raise HTTPException(status_code=400, detail="Invalid USDT TRC20 wallet address format")
-        
-    target_user.usdt_deposit_address = address
-    target_user.usdt_wallet_address = address
-    target_user.usdt_wallet_status = "APPROVED"
+    _is_bep = is_valid_evm_address(address)
+    _is_trc = is_valid_trc20(address)
+    if not _is_trc and not _is_bep:
+        raise HTTPException(status_code=400, detail="Invalid USDT wallet address format (TRC-20 T... or BEP-20 0x...)")
+    if _is_bep:
+        target_user.usdt_bep20_deposit_address = address
+        target_user.usdt_bep20_wallet_address = address
+        target_user.usdt_bep20_wallet_status = "APPROVED"
+    else:
+        target_user.usdt_deposit_address = address
+        target_user.usdt_wallet_address = address
+        target_user.usdt_wallet_status = "APPROVED"
     
     # Audit log
     admin_log = models.AdminLog(
@@ -2956,6 +3238,7 @@ def reject_wallet_request(user_id: UUID, req: dict, db: Session = Depends(databa
         
     reason = req.get("reason", "").strip() or "No reason provided"
     target_user.usdt_wallet_status = "REJECTED"
+    target_user.usdt_bep20_wallet_status = "REJECTED"
 
     # Cancel any pending wallet-issuance request so the member can re-apply
     pending_reqs = db.query(models.WalletIssuanceRequest).filter(
@@ -4230,9 +4513,17 @@ def receive_inbound_email(
     body_text: str = Body(...),
     body_html: str = Body(...),
     message_id: str = Body(...),
+    request: Request = None,
     db: Session = Depends(database.get_db)
 ):
     """Receive inbound email from Postfix pipe. Creates EmailMessage for each recipient."""
+    # SECURITY: only the mail server (inbound-sync.py, which authenticates with
+    # X-Internal-Key) may inject inbound email. Without this anyone could forge
+    # in-app emails/notifications to members (phishing vector).
+    key = (request.headers.get("X-Internal-Key") or "") if request else ""
+    expected = os.getenv("WALLET_API_KEY", "")
+    if not expected or key != expected:
+        raise HTTPException(status_code=401, detail="Unauthorized")
     import json
     
     recipient_list = json.loads(recipients)

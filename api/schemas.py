@@ -121,6 +121,9 @@ class CheckoutRequest(BaseModel):
     pay_new_money: Optional[float] = 0.0
     pay_cash_wallet: Optional[float] = 0.0
     pay_usdt_wallet: Optional[float] = 0.0
+    # Wallet address the member will send USDT from (TRC-20 / BEP-20), used to
+    # identify the deposit on-chain and auto-complete the order.
+    external_from_address: Optional[str] = None
 
 class NewBalanceInfo(BaseModel):
     cash_wallet: float

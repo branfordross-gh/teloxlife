@@ -102,29 +102,31 @@ window.renderWallet = async (c) => {
         dividendCardsHtml += '</div>';
         dividendCardsHtml += '<div id="today-detail-panel" style="display:none; margin-bottom:20px;"></div>';
 
-        const promoEligible = cashWallet >= 3450;
-        const promoBannerHtml = `
-            <div class="card shining-promo ${promoEligible ? 'eligible' : 'learn'}" onclick="navigateTo('store')" style="cursor:pointer; margin-top:-4px; margin-bottom:16px;">
-                <div style="display:flex; align-items:center; gap:12px;">
-                    <div class="promo-icon" style="font-size:1.5rem;">${promoEligible ? '🔥' : '💡'}</div>
-                    <div style="flex:1;">
-                        <div style="font-weight:700; font-size:0.9rem; color:var(--text-primary); margin-bottom:2px; display:flex; align-items:center; gap:6px;">
-                            <span>${promoEligible 
-                                ? (isKo ? '월렛 재구매 혜택 가능!' : 'Wallet Repurchase Active!') 
-                                : (isKo ? '월렛 재구매 프로모션 안내' : 'Wallet Repurchase Option')}</span>
-                            ${promoEligible ? '<span class="pulse-dot"></span>' : ''}
-                        </div>
-                        <div style="font-size:0.75rem; color:var(--text-secondary); line-height:1.4;">
-                            ${promoEligible 
-                                ? (isKo ? '현재 월렛 잔액으로 수수료를 포함하여 $3,000 이상의 제품을 직접 구매하실 수 있습니다. 지금 쇼핑해보세요!' : 'You have enough balance to repurchase products of at least $3,000 directly using your wallet balance. Shop now!') 
-                                : (isKo ? '월렛 잔액이 $3,450 이상 도달 시, 출금 대기 없이 직접 월렛 잔액으로 $3,000 이상의 제품을 구매하여 혜택을 극대화할 수 있습니다.' : 'When your wallet balance reaches $3,450 or more, you can repurchase products of $3,000+ directly from your wallet balance.')}
-                        </div>
-                    </div>
-                </div>
-            </div>
-        `;
 
-        let walletHtml = '<div class="view-title">' + t('navWallet') + '</div>' +
+        // Rank display with icons/colors matching admin panel
+        const rankInfo = (() => {
+            const r = state.user.rank || 'General';
+            const isKo = state.currentLang === 'ko';
+            const labels = {
+                'General': {icon: '', label: isKo ? '일반' : 'General', color: 'var(--text-secondary)', bg: 'rgba(255,255,255,0.1)', icon: ''},
+                '1 Star': {icon: '⭐', label: '1 Star', color: '#ffd700', bg: 'rgba(255,215,0,0.1)', icon: '⭐'},
+                '2 Star': {icon: '⭐⭐', label: '2 Star', color: '#ffa500', bg: 'rgba(255,165,0,0.1)', icon: '⭐⭐'},
+                '3 Star': {icon: '⭐⭐⭐', label: '3 Star', color: '#ff4500', bg: 'rgba(255,69,0,0.1)', icon: '⭐⭐⭐'},
+                'Director': {icon: '👑', label: isKo ? '디렉터' : 'Director', color: '#00bfff', bg: 'rgba(0,191,255,0.1)', icon: '👑'},
+                'Master': {icon: '👑', label: 'Master', color: '#a78bfa', bg: 'rgba(167,139,250,0.1)', icon: '👑'},
+                'Globalist': {icon: '👑', label: 'Globalist', color: '#ec4899', bg: 'rgba(236,72,153,0.1)', icon: '👑'},
+                'General': {icon: '', label: isKo ? '일반' : 'General', color: 'var(--text-secondary)', bg: 'rgba(255,255,255,0.1)', icon: ''}
+            };
+            return labels[state.user.rank] || labels['General'];
+        })();
+        const rankHtml = '<div style="display:flex; align-items:center; gap:8px; margin:16px 0 16px 0; padding:10px 12px; background:' + rankInfo.bg + '; border-radius:8px; border:1px solid ' + rankInfo.color + '33;">' +
+            '<span style="font-size:1.2rem;">' + rankInfo.icon + '</span>' +
+            '<span style="font-weight:700; font-size:1rem; color:' + rankInfo.color + ';">' + rankInfo.label + '</span>' +
+            '<span style="font-size:0.7rem; color:var(--text-secondary); margin-left:auto;">' + (state.currentLang === 'ko' ? '직급' : 'Rank') + '</span>' +
+        '</div>';
+
+let walletHtml = '<div class="view-title">' + t('navWallet') + '</div>' +
+            rankHtml +
             dividendCardsHtml +
             '<div class="balance-grid">' +
                 '<div class="balance-card card-glow">' +
@@ -136,7 +138,15 @@ window.renderWallet = async (c) => {
                     '<div class="balance-value" style="color:var(--accent-gold)">' + fmt(u.telox_coins, 2) + '</div>' +
                 '</div>' +
             '</div>' +
-            promoBannerHtml +
+
+            '<div class="card" style="margin-top:16px; border:1px solid rgba(212,175,55,0.35); background:linear-gradient(135deg, rgba(212,175,55,0.07), rgba(0,0,0,0));">' +
+                '<div style="display:flex; gap:10px; flex-wrap:wrap;">' +
+                    '<button class="btn-primary" style="flex:1; min-width:190px; padding:14px; font-weight:800;" onclick="openUnifiedWithdraw()">🚀 ' + (isKo ? '출금 하기' : 'Withdraw') + '</button>' +
+                '</div>' +
+                '<div style="font-size:0.68rem; color:var(--text-secondary); margin-top:8px; text-align:center;">' +
+                    (isKo ? '출금 최소 $100 · 수수료는 실행 시 안내됩니다' : 'Min payout $100 · fees shown at execution') +
+                '</div>' +
+            '</div>' +
 
             '<div id="payout-requests-container" style="display:none; margin-bottom:20px;"></div>'
  
@@ -164,7 +174,19 @@ window.renderWallet = async (c) => {
         window._walletTxns = txns;
         window._todayTxns = todayTxns;
         renderWalletTxList(txns);
-        renderUsdtWallet(c);
+        // Ensure renderUsdtWallet is available (defined in usdt_wallet.js)
+        if (typeof window.renderUsdtWallet === 'function') {
+            window.renderUsdtWallet(c);
+        } else {
+            console.warn('renderUsdtWallet not yet available, retrying...');
+            setTimeout(() => {
+                if (typeof window.renderUsdtWallet === 'function') {
+                    window.renderUsdtWallet(c);
+                } else {
+                    console.error('renderUsdtWallet still not available');
+                }
+            }, 100);
+        }
     } catch (e) { 
         console.error('Wallet error:', e);
         showToast(t('unableToLoadWallet')); 
@@ -387,7 +409,14 @@ window.showMissingWalletAddressModal = function(amount) {
                 <div style="font-size:0.7rem; color:var(--text-secondary); margin-top:8px;">* ${isKo ? '반드시 T로 시작하는 34자리 TRC-20 주소여야 합니다.' : 'Must be a 34-character TRC-20 address starting with T.'}</div>
             </div>
             <button class="btn-primary" style="width:100%; padding:15px; margin-bottom:12px;" onclick="saveUsdtAddressAndRetry(${amount})">${isKo ? '외부 지갑 주소 등록 및 계속' : 'Register External Wallet & Continue'}</button>
-            <div style="text-align:center; margin-bottom:12px; color:var(--text-secondary); font-size:0.8rem; font-weight:600;">— ${isKo ? '또는' : 'OR'} —</div>
+            <div style="background:linear-gradient(90deg,#c78b4a,#f0b90b);border:1px solid rgba(255,255,255,0.2);border-radius:8px;padding:10px 12px;margin:12px 0 8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:220px;">
+                    <div>
+                        <div style="font-size:0.7rem;color:rgba(0,0,0,0.8);margin-top:1px;">${isKo ? '$110 지갑(수수료 $10 + 가스 $50 + USDT $50) — 현금 우선, 기존 회원 무료 재발급' : '$110 wallet (fee $10 + gas $50 + USDT $50 credit) — cash-first, free re-issue'}</div>
+                    </div>
+                </div>
+            </div>
+            <div style="text-align:center; margin-bottom:8px; color:var(--text-secondary); font-size:0.8rem; font-weight:600;">— ${isKo ? '또는' : 'OR'} —</div>
             <button class="btn-outline" style="width:100%; padding:15px; border-color:var(--accent-gold); color:var(--accent-gold);" onclick="requestWalletAllocation(${amount})">${isKo ? '2. TeloX 전용 온체인 지갑 발급 요청' : '2. Request TeloX System Wallet'}</button>
             <button class="modal-close" onclick="closeModal()">&times;</button>
         </div>
@@ -404,7 +433,11 @@ window.requestWalletAllocation = async function(amount, useDepositMethod) {
             window.showWalletIssuancePaymentModal(resp.corporate_wallet_address || null, resp.external_from_address || '');
             return;
         }
-        showToast(isKo ? '지갑이 자동으로 발급되었습니다!' : 'Wallet has been automatically issued!');
+        if (resp && resp.replaced) {
+            window.showWalletReplacedModal('TRC-20', resp);
+        } else {
+            showToast(isKo ? '지갑이 자동으로 발급되었습니다!' : 'Wallet has been automatically issued!');
+        }
         if (state.user) {
             state.user.usdt_deposit_address = resp.deposit_address;
             state.user.usdt_wallet_address = resp.deposit_address;
@@ -425,7 +458,7 @@ window.requestWalletAllocation = async function(amount, useDepositMethod) {
 window.showDepositOptionModal = function(amount) {
     const isKo = state.currentLang === 'ko';
     const m = document.getElementById('modal-container');
-    m.innerHTML = '<div class="modal-backdrop" onclick="if(event.target===this) closeModal()"><div class="modal-content" style="max-width:420px;"><h2 style="display:flex;align-items:center;gap:8px;">💳 ' + (isKo ? 'USDT 지갑 발급 방법 선택' : 'Choose Wallet Issuance Method') + '</h2><p style="font-size:0.85rem;color:var(--text-secondary);margin:15px 0;line-height:1.5;">' + (isKo ? '현재 잔액이 \$100 미만이므로 지갑이 자동 발급되지 않습니다. 아래 옵션 중 하나를 선택하세요.' : 'Your balance is under \$100, so your wallet cannot be issued automatically. Choose an option below.') + '</p><div style="margin-bottom:15px;"><div style="background:rgba(255,215,0,0.06);border:1px solid rgba(255,215,0,0.2);border-radius:10px;padding:15px;margin-bottom:10px;cursor:pointer;" onclick="closeModal();requestWalletAllocation(\' + amount + \', true)"><div style="font-weight:700;font-size:0.9rem;color:var(--accent-gold);margin-bottom:4px;">💰 ' + (isKo ? '\$110 외부 입금 후 지갑 발급' : 'Deposit \$110 External & Get Wallet') + '</div><div style="font-size:0.75rem;color:var(--text-secondary);">' + (isKo ? '외부 지갑에서 회사 지갑으로 \$110 USDT를 보내면 관리자가 확인 후 지갑을 발급합니다. (\$100 잔액 충전 + \$10 발급 수수료)' : 'Send \$110 USDT from your external wallet to the corporate wallet; admin verifies and issues your wallet. (\$100 wallet credit + \$10 setup fee)') + '</div></div><div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:15px;cursor:pointer;" onclick="closeModal()"><div style="font-weight:700;font-size:0.9rem;margin-bottom:4px;">🔗 ' + (isKo ? '외부 지갑 직접 등록' : 'Register External Wallet') + '</div><div style="font-size:0.75rem;color:var(--text-secondary);">' + (isKo ? '본인 소유의 외부 TRC-20 지갑 주소를 직접 등록하여 사용할 수 있습니다.' : 'Use your own external TRC-20 wallet by registering it directly.') + '</div></div></div><button class="modal-close" onclick="closeModal()">&times;</button></div></div>';
+    m.innerHTML = '<div class="modal-backdrop" onclick="if(event.target===this) closeModal()"><div class="modal-content" style="max-width:420px;"><h2 style="display:flex;align-items:center;gap:8px;">💳 ' + (isKo ? 'USDT 지갑 발급 방법 선택' : 'Choose Wallet Issuance Method') + '</h2><p style="font-size:0.85rem;color:var(--text-secondary);margin:15px 0;line-height:1.5;">' + (isKo ? '지갑 비용은 <strong>\$110.00</strong>이며, 현금 지갑 잔액이 먼저 차감된 후 부족분만 외부 입금하시면 됩니다.' : 'Your wallet costs <strong>\$110.00</strong> (\$10 fee + \$50 on-chain gas + \$50 USDT credit). Your Cash Wallet is applied first; only the shortfall needs an external deposit.') + '</p><div style="margin-bottom:15px;"><div style="background:rgba(255,215,0,0.06);border:1px solid rgba(255,215,0,0.2);border-radius:10px;padding:15px;margin-bottom:10px;cursor:pointer;" onclick="closeModal();requestWalletAllocation(\' + amount + \', true)"><div style="font-weight:700;font-size:0.9rem;color:var(--accent-gold);margin-bottom:4px;">💰 ' + (isKo ? '\$110 지갑 발급 (현금 우선 + 부족분 외부 입금)' : 'Issue \$110 Wallet (cash-first + external shortfall)') + '</div><div style="font-size:0.75rem;color:var(--text-secondary);">' + (isKo ? '현금 지갑 잔액을 먼저 차감하고, 부족분만 외부 지갑에서 회사 지갑으로 보내면 관리자가 확인 후 지갑을 발급합니다. (\$10 수수료 + \$50 가스 + \$50 USDT 충전)' : 'Cash Wallet is deducted first; you send only the remaining shortfall as USDT to the corporate wallet; admin verifies and issues. (\$10 fee + \$50 gas + \$50 USDT credit)') + '</div></div><div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:15px;cursor:pointer;" onclick="closeModal()"><div style="font-weight:700;font-size:0.9rem;margin-bottom:4px;">🔗 ' + (isKo ? '외부 지갑 직접 등록' : 'Register External Wallet') + '</div><div style="font-size:0.75rem;color:var(--text-secondary);">' + (isKo ? '본인 소유의 외부 TRC-20 지갑 주소를 직접 등록하여 사용할 수 있습니다.' : 'Use your own external TRC-20 wallet by registering it directly.') + '</div></div></div><button class="modal-close" onclick="closeModal()">&times;</button></div></div>';
     m.classList.remove('hidden');
 };
 
@@ -487,7 +520,6 @@ window.requestPayout = async function(available) {
                             : 'You need to register a USDT TRC-20 wallet address first. Once registered, your payout will be processed automatically with an 8% fee — no admin approval needed.'}
                     </div>
                     <button class="btn-primary" style="width:100%; padding:12px;" onclick="closeModal(); showMissingWalletAddressModal(${cleanAvailable})">
-                        🚀 ${isKo ? '지갑 주소 등록하기' : 'Register Wallet Address'}
                     </button>
                 </div>
                 <button class="modal-close" onclick="closeModal()">&times;</button>
@@ -861,7 +893,7 @@ window.showPurchaseHistory = async function(onlyCurrentCycle = false) {
 };
 
 window.copyDepositAddress = function() {
-    const text = "TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu";
+    const text = "TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE";
     navigator.clipboard.writeText(text).then(() => {
         showToast(state.currentLang === 'ko' ? '주소가 클립보드에 복사되었습니다!' : 'Address copied to clipboard!');
         const btnText = document.getElementById('copy-btn-text');
@@ -905,5 +937,54 @@ window.scrollToPayoutRequests = function() {
                 cardChild.style.boxShadow = '';
             }, 1500);
         }
+    }
+};
+
+window.showCashExchangeModal = async function(maxBal) {
+    const isKo = state.currentLang === 'ko';
+    try { const f = await apiCall('/api/wallet/exchange-fee'); window._cashExFeePct = (f && f.fee_pct != null) ? f.fee_pct : null; } catch (_e) { window._cashExFeePct = null; }
+    const m = document.getElementById('modal-container');
+    m.innerHTML = '<div class="modal-backdrop" onclick="if(event.target===this) closeModal()">' +
+        '<div class="modal-content" style="max-width:420px;">' +
+            '<h2 style="color:var(--accent-gold);">🔁 ' + (isKo ? '현금 → USDT 교환' : 'Cash → USDT Exchange') + '</h2>' +
+            '<p style="font-size:0.78rem;color:var(--text-secondary);line-height:1.6;margin:12px 0;text-align:left;">' +
+                (isKo ? '현금 지갑 잔액을 USDT 지갑 잔액으로 교환합니다. USDT는 즉시 충전되어 제품 구매에 사용할 수 있습니다. 적용 수수료는 하단 실행 버튼에서 확인할 수 있습니다.'
+                      : 'Convert your Cash Wallet balance into your USDT wallet balance. USDT is credited instantly and can be used for product purchases. The applicable rate appears on the execute button below.') + '</p>' +
+            '<div style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:6px;">' + (isKo ? '교환 가능 금액' : 'Available') + ': <strong>$' + Number(maxBal).toFixed(2) + '</strong></div>' +
+            '<input type="number" id="exchange-amount" min="100" step="0.01" value="" placeholder="' + (isKo ? '금액 입력 (최소 $100)' : 'Amount (min $100)') + '" oninput="updateExchangePreview()" style="width:100%;padding:12px;border-radius:8px;border:1px solid var(--border-light);background:var(--bg-tertiary);color:white;font-size:1rem;margin-bottom:10px;">' +
+            '<div id="exchange-preview" style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:14px;min-height:18px;"></div>' +
+            '<button class="btn-primary" style="width:100%;padding:13px;" onclick="submitCashExchange()">💱 ' + (isKo ? '교환하기' : 'Exchange Now') + '</button>' +
+            '<button class="modal-close" onclick="closeModal()">&times;</button>' +
+        '</div></div>';
+    m.classList.remove('hidden');
+};
+window.updateExchangePreview = function() {
+    const isKo = state.currentLang === 'ko';
+    const v = parseFloat((document.getElementById('exchange-amount') || {}).value || 0);
+    const el = document.getElementById('exchange-preview');
+    if (!el) return;
+    if (!v || v <= 0) { el.textContent = ''; return; }
+    const pct = (window._cashExFeePct != null) ? window._cashExFeePct : 0;
+    const fee = Math.round(v * pct * 100) / 100;
+    const pcts = (pct*100).toFixed(pct*100 % 1 ? 2 : 0);
+    const net = Math.max(0, v - fee);
+    el.innerHTML = '− ' + (isKo ? '수수료' : 'Fee') + ' (' + pcts + '%): "+D+"' + fee.toFixed(2) + ' → <strong style="color:#22c55e;">+' + net.toFixed(2) + ' USDT</strong>';
+    const _btn = document.querySelector('#modal-container .btn-primary');
+    if (_btn) _btn.textContent = '💱 ' + (isKo ? '교환하기' : 'Exchange Now') + (pct ? ' (' + pcts + '%)' : '');
+};
+window.submitCashExchange = async function() {
+    const isKo = state.currentLang === 'ko';
+    const v = parseFloat((document.getElementById('exchange-amount') || {}).value || 0);
+    if (!v || v < 100) return showToast(isKo ? '최소 교환 금액은 $100입니다.' : 'Minimum exchange is $100.');
+    try {
+        const r = await apiCall('/api/wallet/exchange-cash-to-usdt', 'POST', { amount: v });
+        if (r && r.fee_pct != null) window._cashExFeePct = r.fee_pct;
+        showToast(isKo ? '$' + (r.usdt_credited || 0).toFixed(2) + ' USDT가 충전되었습니다!' : '$' + (r.usdt_credited || 0).toFixed(2) + ' USDT credited!');
+        closeModal();
+        if (window.fetchCurrentUser) { try { await window.fetchCurrentUser(); } catch (_e) {} }
+        state.lastRenderedView = null;
+        await renderView('wallet');
+    } catch (e) {
+        showToast(e.message || (isKo ? '교환 실패' : 'Exchange failed'));
     }
 };

@@ -1,10 +1,40 @@
 window.renderUsdtWallet = async function(container) {
     if (!state.user) return;
     const isKo = state.currentLang === 'ko';
+    // --- USDT wallet loading animation (shown while getUsdtInfo may take 10-15s) ---
+    (function(){
+        var lid='usdt-wallet-loading';
+        if(document.getElementById(lid)) return;
+        var html='<div id="'+lid+'" class="card" style="margin-top:16px; text-align:center; padding:32px 20px; border:1px solid rgba(199,139,74,0.25);">'
+            +'<div style="display:inline-block; width:38px; height:38px; border:3px solid rgba(199,139,74,0.25); border-top-color:#c78b4a; border-radius:50%; animation:usdt-spin 0.85s linear infinite; margin-bottom:14px;"></div>'
+            +'<div style="font-size:0.85rem; color:var(--text-secondary);">'+(isKo ? 'USDT 지갑 정보를 불러오는 중...' : 'Loading USDT wallet...')+'</div>'
+            +'<div style="font-size:0.7rem; color:var(--text-secondary); opacity:0.6; margin-top:6px;">'+(isKo ? '잠시만 기다려 주세요' : 'Please wait a moment')+'</div>'
+            +'</div>'
+            +'<style>@keyframes usdt-spin{to{transform:rotate(360deg)}}</style>';
+        var cEl=container;
+        if(cEl) cEl.insertAdjacentHTML('beforeend', html);
+    })();
     try {
         const info = await api.getUsdtInfo();
-        if (!info) return;
+        if (!info) { var _ld=document.getElementById('usdt-wallet-loading'); if(_ld) _ld.remove(); return; }
+
+        // USDT maintenance mode: hide balances and addresses entirely.
+        if (info.maintenance) {
+            const mTitle = isKo ? 'USDT 시스템 점검 중' : 'USDT System Maintenance';
+            const mBody = info.maintenance_message || 'USDT system maintenance in progress. Please try again later.';
+            const html = '<div class="card" style="margin-top:16px; border:1px solid rgba(240,185,11,0.35); background:linear-gradient(135deg,rgba(240,185,11,0.08) 0%,rgba(0,0,0,0) 100%);">' +
+                '<div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">' +
+                    '<span style="font-size:1.2rem;">🛠️</span>' +
+                    '<div class="section-title" style="margin:0;">' + mTitle + '</div>' +
+                '</div>' +
+                '<p style="margin:0; color:var(--text-secondary, #aaa); line-height:1.6;">' + mBody + '</p>' +
+            '</div>';
+            (function(){var _ld=document.getElementById('usdt-wallet-loading'); if(_ld) _ld.remove();})();
+            _insert(container, html);
+            return;
+        }
         
+        document.getElementById('usdt-wallet-loading')?.remove();
         const feeInfo = await apiCall('/api/wallet/usdt-withdraw-fee').catch(() => ({ 
             fee_usdt: 5.00, min_withdrawal: 100, internal_fee_pct: 8,
             internal_telox_pct: 5, internal_center_pct: 3
@@ -32,6 +62,32 @@ window.renderUsdtWallet = async function(container) {
         let html = '';
 
         // === No wallet and no pending: network picker + external wallet option ===
+            // WALLET ISSUANCE NOTICE BANNER - Free re-issue for existing members
+            html += '<div style="background:linear-gradient(90deg,#c78b4a,#f0b90b);border:1px solid rgba(255,255,255,0.2);border-radius:10px;padding:12px 16px;margin:0 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;box-shadow:0 4px 16px rgba(199,139,74,0.25);">';
+            html += '    <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:260px;">';
+            html += '        <div style="font-size:1.2rem;">✨</div>';
+            html += '        <div>';
+            html += '            <div style="font-weight:700;font-size:0.9rem;color:#000;">' + (isKo ? '기존 지갑 보유 회원: 새 지갑 자동 발급 (무료)' : 'Existing wallet holders: New wallet issued automatically (FREE)') + '</div>';
+            html += '            <div style="font-size:0.7rem;color:rgba(0,0,0,0.7);margin-top:2px;">' + (isKo ? '기존 커스터디얼 지갑이 있었다면, 수수료 없이 새 지갑이 발급되고 기존 지갑은 동결됩니다.' : 'If you previously had a custodial wallet, a new one is issued free — old wallet frozen.') + '</div>';
+            html += '        </div>';
+            html += '    </div>';
+            html += '    <button onclick="toggleWalletPricing()" style="width:28px;height:28px;border-radius:50%;border:none;background:rgba(0,0,0,0.1);color:#000;font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;" title="' + (isKo ? '가격 상세 보기' : 'View pricing details') + '">❓</button>';
+            html += '    <div id="wallet-pricing-detail" style="display:none;width:100%;margin-top:10px;padding:10px;background:rgba(0,0,0,0.05);border-radius:6px;font-size:0.7rem;color:rgba(0,0,0,0.8);line-height:1.7;">';
+            html += '        <div style="font-weight:700;margin-bottom:6px;color:#000;">' + (isKo ? 'USDT 지갑 초기 설정 비용 (가격 아님)' : 'USDT Wallet Initial Setup Cost (Not Pricing)') + '</div>';
+            html += '        <div style="margin-bottom:4px;">' + (isKo ? '• <strong>$10</strong> 발급 수수료 — 시스템 운영 및 보안 비용' : '• <strong>$10</strong> setup fee — system operations & security') + '</div>';
+            html += '        <div style="margin-bottom:4px;">' + (isKo ? '• <strong>$50</strong> 온체인 가스비 — TRC-20은 TRX, BEP-20은 BNB로 거래 수수료 충당' : '• <strong>$50</strong> on-chain gas — TRX for TRC-20, BNB for BEP-20 to cover transaction fees') + '</div>';
+            html += '        <div style="margin-bottom:4px;">' + (isKo ? '• <strong>$50</strong> 초기 USDT 충전 — 즉시 거래 가능한 잔액으로 지갑에 입금' : '• <strong>$50</strong> initial USDT funding — pre-loaded balance so wallet is ready to transact') + '</div>';
+            html += '        <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,0.1);">' + (isKo ? '<strong>총 비용: $110/지갑</strong> — TRC-20과 BEP-20 두 개 모두 필요하면 <strong>$220</strong> (2배). 기존 회원: 무료 재발급.' : '<strong>Total: $110 per wallet</strong> — Need both TRC-20 & BEP-20? <strong>$220 total (2×)</strong>. Existing members: FREE re-issue.') + '</div>';
+            html += '    </div>';
+            html += '</div>';
+            // Toggle function for pricing detail
+            if (!window.toggleWalletPricing) {
+                window.toggleWalletPricing = function() {
+                    const el = document.getElementById('wallet-pricing-detail');
+                    if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
+                };
+            }
+
         if (!hasAnyWallet && !hasPending) {
             html += '<div class="card" style="margin-top:20px; border:1px solid rgba(255,183,77,0.3); background:linear-gradient(135deg, rgba(255,183,77,0.05) 0%, rgba(0,0,0,0) 100%);">' +
                 '<div style="display:flex; align-items:center; gap:8px; margin-bottom:12px;">' +
@@ -40,8 +96,8 @@ window.renderUsdtWallet = async function(container) {
                 '</div>' +
                 '<p style="color:var(--text-secondary); font-size:0.85rem; margin-bottom:15px; line-height:1.5;">' +
                     (isKo
-                        ? '온체인 USDT 거래를 위해 TeloX 개인 지갑을 생성할 수 있습니다.<br><br><strong>발급 조건:</strong> Current Wallet 잔액 $100 이상이면 즉시 자동 발급. 잔액이 부족하면 외부 지갑에서 회사 지갑으로 $110를 보내 관리자 확인 후 발급 ($100 충전 + $10 수수료).'
-                        : 'Generate a personal TeloX USDT wallet for on-chain deposits and payouts.<br><br><strong>Requirement:</strong> $100+ Current Wallet balance for instant auto-issuance. If below $100, send $110 USDT to the corporate wallet for admin-assisted issuance ($100 credit + $10 setup fee).') +
+                        ? '온체인 USDT 거래를 위해 TeloX 개인 지갑을 생성할 수 있습니다.<br><br><strong>지갑 비용:</strong> $110.00 = $10.00 발급 수수료 + $50.00 온체인 가스(TRX/BNB) + $50.00 USDT 지갑 충전금.<br><strong>발급 기준:</strong> 현금 지갑 <strong>$500 이상</strong>이면 즉시 무료 발급(차감 없음), 미만이면 회사 지갑으로 $110 USDT 입금 확인 후 발급됩니다. 입금 메모에 이름/이메일 필수.<br><strong>보안 업그레이드:</strong> 기존 지갑 보유 회원은 <strong>무료 재발급</strong> — 기존 지갑은 즉시 동결됩니다.'
+                        : 'Generate a personal TeloX USDT wallet for on-chain deposits and payouts.<br><br><strong>Wallet cost:</strong> $110.00 = $10.00 setup fee + $50.00 on-chain gas (TRX/BNB) + $50.00 USDT credit to your wallet.<br><strong>Issuance rule:</strong> Cash Wallet ≥ $500 issues instantly FREE (nothing deducted); below $500 send $110 USDT to the corporate wallet — issued after confirmation. Include name/email in the memo.<br><strong>Security upgrade:</strong> existing members get a FREE replacement wallet — old addresses are frozen.') +
                 '</p>' +
                 '<div style="margin-bottom:16px; padding:10px 14px; border-radius:8px; border:1px solid var(--border-light); background:var(--bg-tertiary);">' +
                     '<div style="font-weight:700; color:var(--text-primary); margin-bottom:8px; font-size:0.8rem;">🌐 ' + (isKo ? 'TeloX 지갑 발급 — 네트워크 선택' : 'Issue TeloX Wallet — Choose Network') + '</div>' +
@@ -102,20 +158,66 @@ window.renderUsdtWallet = async function(container) {
             return;
         }
 
-        // === Active wallet(s) ===
-        const lbl = isKo ? 'USDT 개인 지갑' : (hasTrc20 && hasBep20 ? 'My USDT Wallets' : 'My USDT Wallet');
-        html += '<div class="card" style="margin-top:16px; border:1px solid rgba(212,175,55,0.3); background:linear-gradient(135deg,rgba(212,175,55,0.06) 0%,rgba(0,0,0,0) 100%);">' +
-            '<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">' +
-                '<span style="font-size:1.15rem;">💰</span>' +
-                '<div class="section-title" style="margin:0;">' + lbl + '</div>' +
-            '</div>' +
-            '<div style="font-size:2rem; font-weight:800; color:var(--accent-green); margin:8px 0 12px 0;">' + Number(displayBal).toFixed(2) + ' USDT</div>';
+        // === Active wallet(s) - Only show NEW (post-incident) wallets ===
+        const trc20_is_new = info.trc20_is_new === true;
+        const bep20_is_new = info.bep20_is_new === true;
+        
+        // Only consider a wallet "active" if it's NEW (post-incident re-issue)
+        const hasTrc20New = hasTrc20 && trc20_is_new;
+        const hasBep20New = hasBep20 && bep20_is_new;
+        const hasAnyNewWallet = hasTrc20New || hasBep20New;
+        // Rank display with icons/colors matching admin panel
+        const rankInfo = (() => {
+            const r = info.rank || 'General';
+            const isKo = state.currentLang === 'ko';
+            const labels = {
+                'General': {icon: '', label: isKo ? '일반' : 'General', color: 'var(--text-secondary)', bg: 'rgba(255,255,255,0.1)', icon: ''},
+                '1 Star': {icon: '⭐', label: '1 Star', color: '#ffd700', bg: 'rgba(255,215,0,0.1)', icon: '⭐'},
+                '2 Star': {icon: '⭐⭐', label: '2 Star', color: '#ffa500', bg: 'rgba(255,165,0,0.1)', icon: '⭐⭐'},
+                '3 Star': {icon: '⭐⭐⭐', label: '3 Star', color: '#ff4500', bg: 'rgba(255,69,0,0.1)', icon: '⭐⭐⭐'},
+                'Director': {icon: '👑', label: isKo ? '디렉터' : 'Director', color: '#00bfff', bg: 'rgba(0,191,255,0.1)', icon: '👑'},
+                'Master': {icon: '👑', label: 'Master', color: '#a78bfa', bg: 'rgba(167,139,250,0.1)', icon: '👑'},
+                'Globalist': {icon: '👑', label: 'Globalist', color: '#ec4899', bg: 'rgba(236,72,153,0.1)', icon: '👑'},
+                'General': {icon: '', label: isKo ? '일반' : 'General', color: 'var(--text-secondary)', bg: 'rgba(255,255,255,0.1)', icon: ''}
+            };
+            const ri = labels[info.rank] || labels['General'];
+            return ri;
+        })();
+        const rankHtml = '<div style="display:flex; align-items:center; gap:8px; margin-bottom:16px; padding:10px 12px; background:' + rankInfo.bg + '; border-radius:8px; border:1px solid ' + rankInfo.color + '33;">' +
+            '<span style="font-size:1.2rem;">' + rankInfo.icon + '</span>' +
+            '<span style="font-weight:700; font-size:1rem; color:' + rankInfo.color + ';">' + rankInfo.label + '</span>' +
+            '<span style="font-size:0.7rem; color:var(--text-secondary); margin-left:auto;">' + (isKo ? '직급' : 'Rank') + '</span>' +
+        '</div>';
 
-        const trcTxs = txs.filter(tx => _txNetwork(tx) === 'TRC-20');
-        const bepTxs = txs.filter(tx => _txNetwork(tx) === 'BEP-20');
-        if (hasTrc20) html += _walletCard('TRC-20', info.deposit_address, 'https://tronscan.org/#/address/' + info.deposit_address, tc, tbg, tbrd, isKo, trcTxs, info.trc20_balance);
-        if (hasBep20) html += _walletCard('BEP-20', info.bep20_deposit_address, 'https://bscscan.com/address/' + info.bep20_deposit_address, bc, bbg, bbrd, isKo, bepTxs, info.bep20_balance);
-        html += '</div>';
+        // === Active wallet(s) - Only show NEW (post-incident) wallets ===
+        if (hasAnyNewWallet) {
+            const lbl = isKo ? 'USDT 개인 지갑' : (hasTrc20New && hasBep20New ? 'My USDT Wallets' : 'My USDT Wallet');
+            html += '<div class="card" style="margin-top:16px; border:1px solid rgba(212,175,55,0.3); background:linear-gradient(135deg,rgba(212,175,55,0.06) 0%,rgba(0,0,0,0) 100%);">' +
+                '<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">' +
+                    '<span style="font-size:1.15rem;">💰</span>' +
+                    '<div class="section-title" style="margin:0;">' + lbl + '</div>' +
+                '</div>' +
+                '<div style="font-size:2rem; font-weight:800; color:var(--accent-green); margin:8px 0 12px 0;">' + Number(displayBal).toFixed(2) + ' USDT</div>';
+
+            const trcTxs = txs.filter(tx => _txNetwork(tx) === 'TRC-20');
+            const bepTxs = txs.filter(tx => _txNetwork(tx) === 'BEP-20');
+            if (hasTrc20New) html += _walletCard('TRC-20', info.deposit_address, 'https://tronscan.org/#/address/' + info.deposit_address, tc, tbg, tbrd, isKo, trcTxs, info.trc20_balance);
+            if (hasBep20New) html += _walletCard('BEP-20', info.bep20_deposit_address, 'https://bscscan.com/address/' + info.bep20_deposit_address, bc, bbg, bbrd, isKo, bepTxs, info.bep20_balance);
+            html += '</div>';
+        } else {
+            // No new wallets - show re-issue notice
+            html += '<div class="card" style="margin-top:16px; border:1px solid rgba(255,183,77,0.3); background:linear-gradient(135deg,rgba(255,183,77,0.08) 0%,rgba(0,0,0,0) 100%);">' +
+                '<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">' +
+                    '<span style="font-size:1.15rem;">🔄</span>' +
+                    '<div class="section-title" style="margin:0;">' + (isKo ? '지갑 보안 업그레이드 완료' : 'Wallet Security Upgrade Complete') + '</div>' +
+                '</div>' +
+                '<p style="color:var(--text-secondary); font-size:0.85rem; margin-bottom:15px; line-height:1.5;">' +
+                    (isKo
+                        ? '기존 커스터디얼 지갑은 보안 업그레이드로 동결되었습니다. 아래 버튼으로 새 지갑을 무료로 재발급받으세요.'
+                        : 'Previous custodial wallets have been frozen as part of the security upgrade. Click below to get your new wallet issued for FREE.') +
+                '</p>' +
+            '</div>';
+        }
 
         // === Offer to issue the missing wallet network (BEP-20 is cheaper & faster) ===
         if (hasTrc20 && !hasBep20) {
@@ -127,8 +229,8 @@ window.renderUsdtWallet = async function(container) {
                     '</div>' +
                     '<p style="font-size:0.8rem; color:var(--text-secondary); line-height:1.5;">' +
                         (isKo
-                            ? 'BEP-20 지갑 발급 신청이 접수되었습니다. 외부 지갑에서 회사 지갑으로 <strong>$110.00 USDT (BEP-20)</strong>을 보내면 관리자가 발급해 드립니다.'
-                            : 'Your BEP-20 wallet request is pending. Once your <strong>$110.00 USDT (BEP-20)</strong> reaches the corporate wallet, admin will issue your BEP-20 wallet.') +
+                            ? 'BEP-20 지갑 발급 신청이 접수되었습니다. 외부 지갑에서 회사 지갑으로 <strong>필요한 부족분(지갑 비용 $110 − 현금 우선 차감) USDT (BEP-20)</strong>을 보내면 관리자가 발급해 드립니다.'
+                            : 'Your BEP-20 wallet request is pending. Send the <strong>required shortfall</strong> ($110 wallet cost minus your cash applied) as <strong>USDT (BEP-20)</strong> to the corporate wallet; admin will issue your BEP-20 wallet.') +
                     '</p>' +
                     '<button class="btn-primary" style="width:100%; padding:11px; background:var(--accent-gold); border:none; color:black; font-weight:700; border-radius:6px; cursor:pointer;" onclick="requestWalletFromDashboard(\'BEP-20\')">' +
                         '💳 ' + (isKo ? '입금 안내 다시 보기' : 'View Deposit Instructions') +
@@ -143,17 +245,17 @@ window.renderUsdtWallet = async function(container) {
                     '</div>' +
                     '<p style="font-size:0.78rem; color:var(--text-secondary); line-height:1.5; margin-bottom:10px;">' +
                         (isKo
-                            ? 'BEP-20은 <strong>더 저렴하고 더 빠릅니다</strong>. TRC-20과 함께 BNB 생태계 지갑(0x...)도 추가로 받고 싶으시면 아래 버튼을 눌러 발급 신청하세요.<br><br><strong>BNB 가스 설정:</strong> 발급 시 현금 지갑에서 <strong>$50.00</strong> 차감 (처리 수수료 $5 포함) → <strong>$45 상당의 BNB</strong>가 새 지갑에 충전되어 BEP-20 거래가 가능합니다.'
-                            : 'BEP-20 (BNB Smart Chain) is <strong>cheaper and faster</strong>. Add a BEP-20 wallet (0x...) alongside your TRC-20 wallet with one tap.<br><br><strong>BNB Gas Setup:</strong> a <strong>$50.00</strong> charge is deducted from your Cash Wallet on issuance ($5 processing fee) and <strong>$45 of BNB</strong> is funded into your new wallet so you can pay BSC network fees to transact USDT.') +
+                            ? 'BEP-20은 <strong>더 저렴하고 더 빠릅니다</strong>. TRC-20과 함께 BNB 생태계 지갑(0x...)도 추가로 받고 싶으시면 아래 버튼을 눌러 발급 신청하세요.<br><br><strong>보안 업그레이드:</strong> 기존 지갑 보유 회원은 무료 재발급이며, 새 지갑에 <strong>약 $50 상당의 BNB</strong>가 충전되어 BEP-20 거래가 바로 가능합니다. 별도 현금 차감 없음.'
+                            : 'BEP-20 (BNB Smart Chain) is <strong>cheaper and faster</strong>. Add a BEP-20 wallet (0x...) alongside your TRC-20 wallet with one tap.<br><br><strong>Security upgrade:</strong> existing members get a FREE re-issue, and <strong>≈$50 of BNB</strong> gas is funded into your new wallet so you can transact USDT (BEP-20) immediately — no extra cash deducted.') +
                     '</p>' +
                     '<div style="display:flex; gap:8px; margin-bottom:10px;">' +
                         '<div style="flex:1; background:rgba(240,185,11,0.08); border:1px solid rgba(240,185,11,0.25); border-radius:8px; padding:8px 10px; text-align:center;">' +
-                            '<div style="font-size:0.66rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px;">' + (isKo ? '현금 지갑 차감' : 'Cash Deducted') + '</div>' +
-                            '<div style="font-weight:800; color:' + bc + '; font-size:0.95rem;">$50.00</div>' +
+                            '<div style="font-size:0.66rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px;">' + (isKo ? '현금 차감' : 'Cash Deducted') + '</div>' +
+                            '<div style="font-weight:800; color:' + bc + '; font-size:0.95rem;">$0.00</div>' +
                         '</div>' +
                         '<div style="flex:1; background:rgba(240,185,11,0.08); border:1px solid rgba(240,185,11,0.25); border-radius:8px; padding:8px 10px; text-align:center;">' +
                             '<div style="font-size:0.66rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px;">' + (isKo ? '지갑에 충전' : 'BNB Funded') + '</div>' +
-                            '<div style="font-weight:800; color:' + bc + '; font-size:0.95rem;">≈$45</div>' +
+                            '<div style="font-weight:800; color:' + bc + '; font-size:0.95rem;">≈$50</div>' +
                         '</div>' +
                     '</div>' +
                     '<button class="btn-primary" style="width:100%; padding:12px; background:' + bc + '; border:none; color:#000; font-weight:800; border-radius:6px; cursor:pointer;" onclick="requestWalletFromDashboard(\'BEP-20\')">' +
@@ -170,8 +272,8 @@ window.renderUsdtWallet = async function(container) {
                     '</div>' +
                     '<p style="font-size:0.8rem; color:var(--text-secondary); line-height:1.5;">' +
                         (isKo
-                            ? 'TRC-20 지갑 발급 신청이 접수되었습니다. 외부 지갑에서 회사 지갑으로 <strong>$110.00 USDT (TRC-20)</strong>을 보내면 관리자가 발급해 드립니다.'
-                            : 'Your TRC-20 wallet request is pending. Once your <strong>$110.00 USDT (TRC-20)</strong> reaches the corporate wallet, admin will issue your TRC-20 wallet.') +
+                            ? 'TRC-20 지갑 발급 신청이 접수되었습니다. 외부 지갑에서 회사 지갑으로 <strong>필요한 부족분(지갑 비용 $110 − 현금 우선 차감) USDT (TRC-20)</strong>을 보내면 관리자가 발급해 드립니다.'
+                            : 'Your TRC-20 wallet request is pending. Send the <strong>required shortfall</strong> ($110 wallet cost minus your cash applied) as <strong>USDT (TRC-20)</strong> to the corporate wallet; admin will issue your TRC-20 wallet.') +
                     '</p>' +
                     '<button class="btn-primary" style="width:100%; padding:11px; background:var(--accent-gold); border:none; color:black; font-weight:700; border-radius:6px; cursor:pointer;" onclick="requestWalletFromDashboard(\'TRC-20\')">' +
                         '💳 ' + (isKo ? '입금 안내 다시 보기' : 'View Deposit Instructions') +
@@ -204,9 +306,8 @@ window.renderUsdtWallet = async function(container) {
         html += '<div class="card" style="margin-top:12px;">' +
             '<div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">' +
                 '<div class="section-title" style="margin:0;">' + (isKo ? 'USDT 지갑 이동' : 'USDT Wallet Move') + '</div>' +
-                '<div style="display:flex;">' +
-                    '<button id="uw-move-ext-btn" class="btn-outline" style="padding:5px 12px; font-size:0.72rem; font-weight:700;" onclick="uwSetMoveTab(\'ext\')">' + (isKo ? '외부 이동' : 'External Move') + '</button>' +
-                    '<button id="uw-move-p2p-btn" class="btn-outline" style="padding:5px 12px; font-size:0.72rem; font-weight:700; margin-left:6px;" onclick="uwSetMoveTab(\'p2p\')">' + (isKo ? '온체인 P2P' : 'On-chain P2P') + '</button>' +
+                '<div>' +
+                    '<button id="uw-move-wizard-btn" class="btn-primary" style="padding:8px 18px; font-size:0.78rem; font-weight:800;" onclick="openUnifiedWithdraw()">🚀 ' + (isKo ? '출금 / 송금' : 'Withdraw / Send') + '</button>' +
                 '</div>' +
             '</div>' +
             '<div id="uw-move-body"></div>' +
@@ -222,18 +323,64 @@ window.renderUsdtWallet = async function(container) {
             '<div class="section-title">' + (isKo ? 'Cash → USDT 출금 가능액' : 'Cash → USDT Available') + '</div>' +
             '<div style="font-size:1.8rem; font-weight:800; color:var(--accent-gold); margin:10px 0;">$' + fmt(available) + '</div>' +
             '<div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:15px;">' + (isKo ? '8% 수수료 공제 후 (관리비 5% + 센터비 3%). ' + (hasBep20 ? 'BEP-20' : '') + (hasTrc20 ? 'TRC-20' : '') + ' 지갑으로 출금됩니다.' : 'After 8% fee (5% Admin + 3% Center). Pays out to your ' + (hasBep20 ? 'BEP-20' : '') + (hasTrc20 ? 'TRC-20' : '') + ' wallet.') + '</div>' +
-            '<button class="btn-primary" style="width:100%; padding:15px;" ' + (available < 100 ? 'disabled' : '') + ' onclick="requestPayout(' + available + ')">' + (isKo ? 'USDT 출금 신청' : 'Request USDT Payout') + '</button>' +
+            '<button class="btn-primary" style="width:100%; padding:15px;" onclick="openUnifiedWithdraw()">' + (isKo ? '출금 하기' : 'Withdraw') + '</button>' +
             (available < 100 ? '<div style="color:var(--accent-red); font-size:0.7rem; margin-top:8px; text-align:center;">* ' + (isKo ? '최소 $100 부터 출금 가능' : 'Minimum $100 for payout') + '</div>' : '') +
+        '</div>';
+
+        // === USDT sending-address registration (deposit identification) ===
+        // Members register the wallet they will send USDT from; the system
+        // matches incoming deposits on-chain and auto-processes their order.
+        html += '<div class="card" style="margin-top:12px; border:1px solid rgba(76,175,80,0.25);">' +
+            '<div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">' +
+                '<span style="font-size:1.05rem;">📬</span>' +
+                '<div class="section-title" style="margin:0;">' + (isKo ? 'USDT 송금 주소 등록' : 'Register Your USDT Sending Address') + '</div>' +
+            '</div>' +
+            '<div style="font-size:0.75rem; color:var(--text-secondary); line-height:1.5; margin-bottom:12px;">' +
+                (isKo
+                    ? 'USDT로 구매 결제 시, 송금할 지갑 주소를 미리 등록해 두면 입금이 자동으로 확인되고 주문이 더 빨리 처리됩니다. (TRC-20: T로 시작, BEP-20: 0x로 시작)'
+                    : 'When paying with USDT, register the wallet address you will send FROM so your deposit is identified automatically and your order is processed faster. (TRC-20 starts with T, BEP-20 starts with 0x)') +
+            '</div>' +
+            '<div style="margin-bottom:8px;">' +
+                '<div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">TRC-20 ' + (isKo ? '송금 주소' : 'sending address') + '</div>' +
+                '<input id="send-addr-trc20" type="text" placeholder="T..." value="' + (state.user.trc20_address || '') + '" style="width:100%; padding:9px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:var(--text-primary); font-size:0.78rem; font-family:monospace;" />' +
+            '</div>' +
+            '<div style="margin-bottom:12px;">' +
+                '<div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">BEP-20 ' + (isKo ? '송금 주소' : 'sending address') + '</div>' +
+                '<input id="send-addr-bep20" type="text" placeholder="0x..." value="' + (state.user.bep20_address || '') + '" style="width:100%; padding:9px; border-radius:6px; border:1px solid var(--border-light); background:var(--bg-tertiary); color:var(--text-primary); font-size:0.78rem; font-family:monospace;" />' +
+            '</div>' +
+            '<button class="btn-primary" style="width:100%; padding:11px; background:var(--accent-green); border:none; color:white; font-weight:700; border-radius:6px; cursor:pointer;" onclick="saveSendingAddresses()">' +
+                '💾 ' + (isKo ? '송금 주소 저장' : 'Save Sending Address') +
+            '</button>' +
         '</div>';
 
         _insert(container, html);
 
         // Initialize the wallet-to-wallet move section (when wallets are active)
-        if (typeof uwSetMoveTab === 'function' && document.getElementById('uw-move-body')) {
-            uwSetMoveTab('ext');
-        }
+        (function(){var _ld=document.getElementById('usdt-wallet-loading'); if(_ld) _ld.remove();})();
     } catch (e) {
         console.error('USDT wallet render error:', e);
+    }
+};
+
+window.saveSendingAddresses = async function() {
+    const isKo = state.currentLang === 'ko';
+    const trc = (document.getElementById('send-addr-trc20')?.value || '').trim();
+    const bep = (document.getElementById('send-addr-bep20')?.value || '').trim();
+    if (trc && !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(trc)) {
+        showToast(isKo ? 'TRC-20 주소 형식이 올바르지 않습니다 (T로 시작하는 34자).' : 'Invalid TRC-20 address format (34 chars starting with T).');
+        return;
+    }
+    if (bep && !/^0x[0-9a-fA-F]{40}$/.test(bep)) {
+        showToast(isKo ? 'BEP-20 주소 형식이 올바르지 않습니다 (0x + 40자).' : 'Invalid BEP-20 address format (0x + 40 hex chars).');
+        return;
+    }
+    try {
+        const payload = { trc20_address: trc || null, bep20_address: bep || null };
+        const updated = await apiCall('/api/auth/me', 'PATCH', payload);
+        if (updated) state.user = updated;
+        showToast(isKo ? '송금 주소가 저장되었습니다! 입금이 자동으로 인식됩니다.' : 'Sending address saved! Deposits will be identified automatically.');
+    } catch (e) {
+        showToast(e.message || (isKo ? '저장 실패' : 'Save failed'));
     }
 };
 
@@ -555,7 +702,9 @@ window.requestWalletFromDashboard = async function(network) {
         }
         state.user.usdt_wallet_status = 'APPROVED';
         if (chosenNetwork === 'BEP-20') state.user.usdt_bep20_wallet_status = 'APPROVED';
-        if (resp && resp.bnb_setup && typeof resp.bnb_setup === 'object') {
+        if (resp && resp.replaced) {
+            showWalletReplacedModal(chosenNetwork, resp);
+        } else if (resp && resp.bnb_setup && typeof resp.bnb_setup === 'object') {
             if (resp.bnb_setup.success) {
                 showWalletBnbSetupModal(chosenNetwork, resp.bnb_setup);
             } else {
@@ -564,6 +713,7 @@ window.requestWalletFromDashboard = async function(network) {
         } else {
             showToast(isKo ? '지갑이 자동으로 발급 및 활성화되었습니다!' : 'USDT Wallet has been automatically issued and activated!');
         }
+        if (window.fetchCurrentUser) { try { await window.fetchCurrentUser(); } catch (_e) {} }
         state.lastRenderedView = null;
         await renderView('wallet');
     } catch (e) {
@@ -607,7 +757,7 @@ window.showWalletIssuancePaymentModal = function(corporateAddress, existingExter
     const color = bep ? '#F0B90B' : '#c78b4a';
     const bg = bep ? 'rgba(240,185,11,0.12)' : 'rgba(199,139,74,0.12)';
     const bd = bep ? 'rgba(240,185,11,0.35)' : 'rgba(199,139,74,0.35)';
-    const corp = corporateAddress || (bep ? '0x1D30e1F7B3E5EC6F061A1B463e0dEe4b12A10174' : 'TRVZ9Bnz1coNEvemPcQ5GBpcq69ggvFjzu');
+    const corp = corporateAddress || (bep ? '0xf4dfCCe9043DbD0faaab7766D5Dde26274CFc73c' : 'TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE');
     const m = document.getElementById('modal-container');
     const ph = bep ? '0x...' : 'T...';
     m.innerHTML = `
@@ -619,8 +769,8 @@ window.showWalletIssuancePaymentModal = function(corporateAddress, existingExter
                 </div>
                 <p style="font-size:0.82rem; color:var(--text-secondary); line-height:1.6; margin:14px 0; text-align:left; background:rgba(255,183,77,0.05); border:1px solid rgba(255,183,77,0.2); border-radius:8px; padding:12px;">
                     ${isKo
-                        ? '잔액이 <strong>$100 미만</strong>이므로, 외부 지갑에서 회사 지갑으로 <strong>$110.00 USDT(' + cn + ')</strong>를 보내면 지갑을 발급받을 수 있습니다.<br><br>· 발급 완료 시 <strong>현금 지갑</strong>에 <strong>$100.00</strong> 충전<br>· <strong>$10.00</strong>는 회사 지갑 설정 수수료'
-                        : 'Your balance is <strong>below $100</strong>. Send <strong>$110.00 USDT (' + cn + ')</strong> from your external wallet to the corporate wallet.<br><br>· <strong>$100.00</strong> credited to your <strong>Cash Wallet</strong> upon issuance<br>· <strong>$10.00</strong> corporate wallet setup fee'}
+                        ? '현금 지갑이 <strong>$500 미만</strong>인 경우, 외부 지갑에서 회사 지갑으로 <strong>$110.00 USDT</strong>를 보내주시면 관리자 확인 후 발급됩니다. 전송 메모에 <strong>회원 이름/이메일</strong> 필수.<br><br>· <strong>$10.00</strong> 발급 수수료<br>· <strong>$50.00</strong> 온체인 가스(TRX/BNB) 지갑 충전<br>· <strong>$50.00</strong> USDT 지갑 충전금'
+                        : 'Your Cash Wallet is below the $500 gate — send the full <strong>$110.00 USDT</strong> to the corporate wallet; admin verifies and issues. <strong>Include your name & email in the memo.</strong><br><br>· <strong>$10.00</strong> setup fee<br>· <strong>$50.00</strong> on-chain gas funded (TRX/BNB)<br>· <strong>$50.00</strong> USDT credit to your wallet'}
                 </p>
                 <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border-light); border-radius:8px; padding:12px; margin-bottom:12px;">
                     <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:6px; text-transform:uppercase; letter-spacing:1px;">${isKo ? '회사 USDT 지갑 주소 (' + cn + ')' : 'Corporate Wallet (' + cn + ')'}</div>
@@ -656,16 +806,40 @@ window.submitWalletIssuancePayment = async function(network) {
         }
         state.user.usdt_wallet_status = 'APPROVED';
         if (cn === 'BEP-20') state.user.usdt_bep20_wallet_status = 'APPROVED';
-        if (resp && resp.bnb_setup && typeof resp.bnb_setup === 'object' && resp.bnb_setup.success) {
+        if (resp && resp.replaced) {
+            showWalletReplacedModal(cn, resp);
+        } else if (resp && resp.bnb_setup && typeof resp.bnb_setup === 'object' && resp.bnb_setup.success) {
             showWalletBnbSetupModal(cn, resp.bnb_setup);
         } else {
             showToast(isKo ? '지갑이 자동으로 발급 및 활성화되었습니다!' : 'USDT Wallet has been automatically issued and activated!');
         }
+        if (window.fetchCurrentUser) { try { await window.fetchCurrentUser(); } catch (_e) {} }
         state.lastRenderedView = null;
         await renderView('wallet');
     } catch (e) {
         showToast(e.message);
     }
+};
+
+window.showWalletReplacedModal = function(network, resp) {
+    const isKo = state.currentLang === 'ko';
+    const cn = network || 'TRC-20';
+    const oldAddr = (resp && resp.old_address) || '';
+    const newAddr = (resp && (resp.address || resp.deposit_address)) || '';
+    const m = document.getElementById('modal-container');
+    m.innerHTML = '<div class="modal-backdrop" onclick="if(event.target===this) closeModal()">' +
+        '<div class="modal-content" style="max-width:440px; text-align:center; border:1px solid rgba(34,197,94,0.45);">' +
+            '<h2 style="color:#22c55e;">🔁 ' + (isKo ? '새 지갑으로 교체 완료!' : 'Replaced with a NEW wallet!!') + '</h2>' +
+            '<p style="font-size:0.85rem; line-height:1.7; margin:14px 0; color:var(--text-secondary); text-align:left; background:rgba(34,197,94,0.08); border:1px solid rgba(34,197,94,0.3); border-radius:8px; padding:12px;">' +
+                (isKo
+                    ? '보안 업그레이드에 따라 기존 지갑은 <strong>동결/보관</strong>되었고, 새로운 ' + cn + ' 지갑이 발급되었습니다.<br><br><strong>기존 지갑 (동결):</strong><code style="display:block;font-family:monospace;font-size:0.72rem;color:#f87171;word-break:break-all;margin-top:4px;">' + oldAddr + '</code><br><strong>새 지갑 (사용 중):</strong><code style="display:block;font-family:monospace;font-size:0.72rem;color:#22c55e;word-break:break-all;margin-top:4px;">' + newAddr + '</code><br>' + ((resp && resp.free_reissue) ? '<br>이번 교체는 <strong>무료</strong>이며 가스비 $50이 이미 지갑에 충전되어 있습니다.' : '')
+                    : 'As part of the security upgrade, your previous wallet has been <strong>frozen & archived</strong> and a new ' + cn + ' wallet was issued.<br><br><strong>Old wallet (frozen):</strong><code style="display:block;font-family:monospace;font-size:0.72rem;color:#f87171;word-break:break-all;margin-top:4px;">' + oldAddr + '</code><br><strong>New wallet (active):</strong><code style="display:block;font-family:monospace;font-size:0.72rem;color:#22c55e;word-break:break-all;margin-top:4px;">' + newAddr + '</code><br>' + ((resp && resp.free_reissue) ? '<br>This replacement is <strong>FREE</strong> and $50 in gas has already been funded into your new wallet.' : '')) +
+            '</p>' +
+            '<button class="btn-primary" style="width:100%; padding:12px; background:#22c55e; border:none; color:#000; font-weight:800;" onclick="closeModal()">' + (isKo ? '확인' : 'Got it') + '</button>' +
+            '<button class="modal-close" onclick="closeModal()">&times;</button>' +
+        '</div>' +
+    '</div>';
+    m.classList.remove('hidden');
 };
 
 window.showWalletIssuancePendingModal = function(amountRequired, network) {

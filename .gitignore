@@ -21,3 +21,16 @@ html/uploads/*.jpeg
 html/uploads/*.png
 html/uploads/*.gif
 html/uploads/*.webp
+
+# state/backup artifacts (2026-08-25 hardening pass)
+*.bak.*
+*.bak_*
+attacker_watch_state.json
+attacker_watch.log
+bep20_balance_snapshots.json
+corporate_balance_snapshots.json
+bnb_native_scan_cursor.json
+backup_deploy_*/
+*.out
+probe_*.py
+scan_bep*.py
