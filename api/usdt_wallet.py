@@ -3084,7 +3084,9 @@ def get_usdt_info(db: Session = Depends(database.get_db), current_user: models.M
             "bep20_derivation_index": None,
             "bep20_wallet_status": "none",
             "bep20_wallet_address": None,
-            "transactions": []
+            "transactions": [],
+            "corporate_receive_trc20": CORPORATE_TRC20_RECEIVE_ADDRESS,
+            "corporate_receive_bep20": CORPORATE_BEP20_RECEIVE_ADDRESS,
         }
 
     # A wallet is "new" (post-incident) if:
@@ -3141,7 +3143,10 @@ def get_usdt_info(db: Session = Depends(database.get_db), current_user: models.M
         "transactions": filtered_transactions,
         "trc20_is_new": trc20_is_new,
         "bep20_is_new": bep20_is_new,
-        "wallets_reissued": trc20_replaced or bep20_replaced
+        "wallets_reissued": trc20_replaced or bep20_replaced,
+        # TeloX corporate USDT receive addresses (members send deposits here)
+        "corporate_receive_trc20": CORPORATE_TRC20_RECEIVE_ADDRESS,
+        "corporate_receive_bep20": CORPORATE_BEP20_RECEIVE_ADDRESS,
     }
 
 @usdt_router.post("/api/wallet/usdt-withdraw")
