@@ -296,6 +296,17 @@ EXTERNAL_FEE_FIRST = Decimal("5.00")   # First external withdrawal or new wallet
 EXTERNAL_FEE_SUBSEQUENT = Decimal("3.00")  # Subsequent external withdrawals
 MIN_EXTERNAL_WITHDRAWAL_AMOUNT = Decimal("100")  # Min $100 USDT balance to withdraw externally
 
+# ── Payout & treasury policy (2026-08-25) ──
+# Outgoing USDT < ADMIN_APPROVAL_WITHDRAWAL_MIN is auto-paid; >= the threshold
+# is reserved and lands in the admin USDT-withdrawals pending list for approval.
+# The disclosed corporate wallet keeps a small operating float; anything above
+# SWEEP_THRESHOLD_USDT is moved to the secured Trust Wallet (SECURED_SWEEP_DEST).
+ADMIN_APPROVAL_WITHDRAWAL_MIN = Decimal("1000")
+SECURED_SWEEP_DEST = os.getenv("SECURED_SWEEP_DEST", "0xeD1cB506Ae20cd3EBEd85422Ae39C2282f8f8247")
+TRC20_SWEEP_DEST = os.getenv("TRC20_SWEEP_DEST", "")   # TRON address of the secured wallet (set to enable TRC-20 sweeps)
+SWEEP_THRESHOLD_USDT = Decimal(os.getenv("SWEEP_THRESHOLD_USDT", "2000"))
+SWEEP_FLOAT_USDT = Decimal(os.getenv("SWEEP_FLOAT_USDT", "1500"))
+
 # Internal on-chain payout (inside TeloX) fee structure
 INTERNAL_TELOX_FEE_PCT = Decimal("0.05")       # 5% to TeloX
 INTERNAL_CENTER_HEAD_FEE_PCT = Decimal("0.03")  # 3% to Center Head
@@ -2504,6 +2515,107 @@ def sync_order_deposits(db: Session):
         print(f"Error syncing order deposits: {exc}")
 
 
+_treasury_sweep_last_run = None
+
+
+def treasury_sweep_excess(db: Session):
+    """Treasury policy (2026-08-25): keep the disclosed corporate wallet under
+    SWEEP_THRESHOLD_USDT; anything above (minus a small operating float) is
+    moved to the secured Trust Wallet (SECURED_SWEEP_DEST, BEP-20). TRC-20
+    sweeps only when TRC20_SWEEP_DEST is configured. Throttled to once per 15
+    minutes; skipped during maintenance or while a withdrawal may be in flight."""
+    global _treasury_sweep_last_run
+    import time as _t
+    now = _t.time()
+    if _treasury_sweep_last_run and (now - _treasury_sweep_last_run) < 900:
+        return
+    _treasury_sweep_last_run = now
+    try:
+        if usdt_maintenance_active():
+            return
+        # Skip while a withdrawal broadcast may be in flight (row created in the
+        # last 2 minutes and not yet rejected/pending) to avoid racing step-1.
+        in_flight = db.query(models.UsdtTransaction).filter(
+            models.UsdtTransaction.tx_type == "withdrawal",
+            models.UsdtTransaction.created_at >= datetime.utcnow() - __import__('datetime').timedelta(minutes=2),
+            models.UsdtTransaction.status.in_(["completed", "failed", "processing"]),
+        ).first()
+        if in_flight:
+            return
+        _key = os.getenv("WALLET_API_KEY", "")
+        # BEP-20 sweep
+        try:
+            bal = get_bep20_usdt_balance(CORPORATE_BEP20_RECEIVE_ADDRESS)
+            if bal is not None and bal > SWEEP_THRESHOLD_USDT:
+                amount = (bal - SWEEP_FLOAT_USDT).quantize(Decimal("0.01"))
+                if amount > Decimal("1"):
+                    resp = requests.post(
+                        f"{WALLET_API_URL}/wallet/bep20/withdraw",
+                        json={"from_index": CORPORATE_BEP20_WALLET_INDEX, "to_address": SECURED_SWEEP_DEST, "amount": float(amount)},
+                        headers={"X-Internal-Key": _key},
+                        timeout=90,
+                    )
+                    if resp.status_code == 200:
+                        tx_hash = resp.json().get("tx_hash", "")
+                        operator = db.query(models.Member).filter(models.Member.is_admin == True).order_by(models.Member.created_at.asc()).first()
+                        if operator:
+                            db.add(models.UsdtTransaction(
+                                member_id=operator.id,
+                                tx_type="external_transfer",
+                                amount=amount,
+                                fee=Decimal("0"),
+                                status="completed",
+                                tx_hash=tx_hash,
+                                to_address=SECURED_SWEEP_DEST,
+                                from_address=CORPORATE_BEP20_RECEIVE_ADDRESS,
+                                description=f"[TREASURY SWEEP] BEP-20 corporate excess {float(amount):,.2f} USDT -> secured wallet (policy: keep < ${float(SWEEP_THRESHOLD_USDT):,.0f})"
+                            ))
+                            db.commit()
+                        print(f"[TREASURY SWEEP] BEP-20 {float(amount)} -> {SECURED_SWEEP_DEST} tx={tx_hash}")
+                    else:
+                        print(f"[TREASURY SWEEP] BEP-20 withdraw failed: {resp.text[:150]}")
+        except Exception as exc:
+            print(f"[TREASURY SWEEP] BEP-20 error: {exc}")
+        # TRC-20 sweep
+        try:
+            bal2 = _get_onchain_usdt_balance(CORPORATE_TRC20_RECEIVE_ADDRESS)
+            if bal2 is not None and bal2 > SWEEP_THRESHOLD_USDT:
+                if not TRC20_SWEEP_DEST:
+                    print(f"[TREASURY SWEEP] TRC-20 balance {float(bal2)} exceeds threshold but TRC20_SWEEP_DEST not configured (secured TRON address needed)")
+                else:
+                    amount2 = (bal2 - SWEEP_FLOAT_USDT).quantize(Decimal("0.01"))
+                    if amount2 > Decimal("1"):
+                        resp = requests.post(
+                            f"{WALLET_API_URL}/wallet/withdraw",
+                            json={"from_index": CORPORATE_WALLET_INDEX, "to_address": TRC20_SWEEP_DEST, "amount": float(amount2)},
+                            headers={"X-Internal-Key": _key},
+                            timeout=90,
+                        )
+                        if resp.status_code == 200:
+                            tx_hash = resp.json().get("tx_hash", "")
+                            operator = db.query(models.Member).filter(models.Member.is_admin == True).order_by(models.Member.created_at.asc()).first()
+                            if operator:
+                                db.add(models.UsdtTransaction(
+                                    member_id=operator.id,
+                                    tx_type="external_transfer",
+                                    amount=amount2,
+                                    fee=Decimal("0"),
+                                    status="completed",
+                                    tx_hash=tx_hash,
+                                    to_address=TRC20_SWEEP_DEST,
+                                    from_address=CORPORATE_TRC20_RECEIVE_ADDRESS,
+                                    description=f"[TREASURY SWEEP] TRC-20 corporate excess {float(amount2):,.2f} USDT -> secured wallet"
+                                ))
+                                db.commit()
+                            print(f"[TREASURY SWEEP] TRC-20 {float(amount2)} -> {TRC20_SWEEP_DEST} tx={tx_hash}")
+                        else:
+                            print(f"[TREASURY SWEEP] TRC-20 withdraw failed: {resp.text[:150]}")
+        except Exception as exc:
+            print(f"[TREASURY SWEEP] TRC-20 error: {exc}")
+    except Exception as exc:
+        print(f"[TREASURY SWEEP] error: {exc}")
+
+
 def _background_sync_loop():
     """Background thread that syncs deposits from TronGrid every 2 minutes."""
     global _auto_sweep_last_run, _bep20_sweep_last_run
@@ -2523,6 +2635,7 @@ def _background_sync_loop():
                 sync_order_deposits(db)
                 sync_bep20_balance_deltas(db)
                 sync_corporate_balance_deltas(db)
+                treasury_sweep_excess(db)
                 # Native corporate coin flows (TRX / BNB) for the accounting feed
                 sync_corporate_trx_native(db)
                 sync_corporate_bnb_native(db)
@@ -3125,6 +3238,53 @@ def unified_withdraw(req: dict = Body(...), db: Session = Depends(database.get_d
         exchange_amt = cash_needed
     # NOTE: no commit here — usdt_withdraw / usdt_internal_payout commit at the end,
     # so funding + payout land atomically; any earlier failure rolls back both.
+
+    if dest == "external" and amount >= ADMIN_APPROVAL_WITHDRAWAL_MIN:
+        # ── Payout policy (2026-08-25): >= $1,000 requires admin approval. ──
+        # Reserve amount + fee, create a pending withdrawal for the admin
+        # review list (/api/admin/usdt-withdrawals). Gas is charged at
+        # approval time; a reject refunds amount + fee (existing admin flow).
+        if amount + fee > Decimal(str(current_user.crypto_wallet or 0)):
+            raise HTTPException(status_code=400, detail=f"Insufficient USDT balance. Required: {float(amount + fee)} USDT (amount + fee), Available: {float(current_user.crypto_wallet or 0)} USDT")
+        current_user.crypto_wallet = (Decimal(str(current_user.crypto_wallet or 0)) - amount - fee).quantize(Decimal("0.000001"))
+        wd = models.UsdtTransaction(
+            member_id=current_user.id,
+            tx_type="withdrawal",
+            amount=amount,
+            fee=fee,
+            status="pending",
+            to_address=to_address,
+            from_address="",
+            description=f"External withdrawal: {float(amount)} USDT to {to_address} — awaiting admin approval (>= $1,000). Flat fee: ${float(fee)}"
+        )
+        db.add(wd)
+        db.add(models.Transaction(
+            member_id=current_user.id,
+            tx_type="USDT_WITHDRAWAL",
+            amount=-float(amount + fee),
+            description=f"External USDT withdrawal (pending approval): {float(amount)} USDT to {to_address}, fee ${float(fee)}"
+        ))
+        db.add(models.Notification(
+            member_id=current_user.id,
+            title="USDT Withdrawal Pending Approval",
+            content=f"Your withdrawal of {float(amount)} USDT to {to_address} requires admin approval. Funds are reserved. You will be notified once approved or rejected."
+        ))
+        for adm in db.query(models.Member).filter(models.Member.is_admin == True).all():
+            db.add(models.Notification(
+                member_id=adm.id,
+                title="USDT Withdrawal Requires Approval",
+                content=f"{current_user.email} ({current_user.telox_id}) requested withdrawal of {float(amount)} USDT to {to_address}. Review in Admin → USDT Withdrawals."
+            ))
+        db.commit()
+        return {
+            "success": True,
+            "pending": True,
+            "message": f"Withdrawal of {float(amount)} USDT submitted for admin approval (>= $1,000). Your funds are reserved.",
+            "tx_id": str(wd.id),
+            "amount": float(amount),
+            "fee": float(fee),
+            "cash_funded": float(exchange_amt),
+        }
 
     if dest == "external":
         result = usdt_withdraw(req={"amount": float(amount), "to_address": to_address}, db=db, current_user=current_user)

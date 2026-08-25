@@ -81,7 +81,12 @@ def _send_via_sendgrid_fallback(to_email: str, subject: str, html_body: str, con
             "body": html_body,
             "content_type": content_type
         }
-        resp = requests.post(mail_api_url, json=payload, timeout=10)
+        resp = requests.post(
+            mail_api_url,
+            json=payload,
+            headers={"X-Internal-Key": os.getenv("WALLET_API_KEY", "")} if os.getenv("WALLET_API_KEY") else {},
+            timeout=10,
+        )
         return resp.status_code == 200
     except Exception:
         return False
