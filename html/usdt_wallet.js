@@ -35,6 +35,7 @@ window.renderUsdtWallet = async function(container) {
         }
         
         document.getElementById('usdt-wallet-loading')?.remove();
+
         const feeInfo = await apiCall('/api/wallet/usdt-withdraw-fee').catch(() => ({ 
             fee_usdt: 5.00, min_withdrawal: 100, internal_fee_pct: 8,
             internal_telox_pct: 5, internal_center_pct: 3
@@ -60,6 +61,41 @@ window.renderUsdtWallet = async function(container) {
         const tbrd = 'rgba(199,139,74,0.35)', bbrd = 'rgba(240,185,11,0.35)';
 
         let html = '';
+
+        // === TeloX Corporate USDT wallet (receiving only) — members send deposits here ===
+        // Rendered FIRST (before any wallet-state early returns) so every member
+        // can see where to send USDT for their orders.
+        const corpTrc = info.corporate_receive_trc20 || 'TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE';
+        const corpBep = info.corporate_receive_bep20 || '0xf4dfCCe9043DbD0faaab7766D5Dde26274CFc73c';
+        html += '<div class="card" style="margin-top:16px; border:1px solid rgba(212,175,55,0.35); background:linear-gradient(135deg,rgba(212,175,55,0.07) 0%,rgba(0,0,0,0) 100%);">' +
+            '<div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">' +
+                '<span style="font-size:1.15rem;">🏢</span>' +
+                '<div class="section-title" style="margin:0;">' + (isKo ? 'TeloX 회사 USDT 지갑 (입금 전용)' : 'TeloX Corporate USDT Wallet (Receive Only)') + '</div>' +
+            '</div>' +
+            '<div style="font-size:0.75rem; color:var(--text-secondary); line-height:1.5; margin-bottom:12px;">' +
+                (isKo
+                    ? '주문 결제용 USDT는 아래 회사 지갑으로 보내주세요. 입금이 자동으로 인식되어 주문이 처리됩니다. (TRC-20: T로 시작 / BEP-20: 0x로 시작 — 네트워크를 꼭 확인하세요.)'
+                    : 'Send USDT for your orders to the corporate wallet below. Your deposit is matched automatically and your order is processed. (TRC-20 starts with T / BEP-20 starts with 0x — double-check the network.)') +
+            '</div>' +
+            '<div style="margin-bottom:8px; padding:9px 11px; background:rgba(199,139,74,0.08); border:1px solid rgba(199,139,74,0.3); border-radius:8px;">' +
+                '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
+                    '<div style="min-width:0;">' +
+                        '<div style="font-size:0.62rem; font-weight:800; color:#c78b4a; margin-bottom:3px;">🟫 TRC-20 (TRON)</div>' +
+                        '<code style="font-family:monospace; font-size:0.72rem; color:var(--accent-gold); word-break:break-all; user-select:all;">' + corpTrc + '</code>' +
+                    '</div>' +
+                    '<button class="btn-outline" style="flex-shrink:0; padding:4px 10px; font-size:0.65rem; border:1px solid rgba(212,175,55,0.4); color:var(--accent-gold); cursor:pointer; border-radius:6px;" onclick="copyCorpAddr(\'' + corpTrc + '\')">📋 ' + (isKo ? '복사' : 'Copy') + '</button>' +
+                '</div>' +
+            '</div>' +
+            '<div style="padding:9px 11px; background:rgba(240,185,11,0.06); border:1px solid rgba(240,185,11,0.3); border-radius:8px;">' +
+                '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
+                    '<div style="min-width:0;">' +
+                        '<div style="font-size:0.62rem; font-weight:800; color:#F0B90B; margin-bottom:3px;">🟨 BEP-20 (BSC)</div>' +
+                        '<code style="font-family:monospace; font-size:0.72rem; color:var(--accent-gold); word-break:break-all; user-select:all;">' + corpBep + '</code>' +
+                    '</div>' +
+                    '<button class="btn-outline" style="flex-shrink:0; padding:4px 10px; font-size:0.65rem; border:1px solid rgba(240,185,11,0.4); color:#F0B90B; cursor:pointer; border-radius:6px;" onclick="copyCorpAddr(\'' + corpBep + '\')">📋 ' + (isKo ? '복사' : 'Copy') + '</button>' +
+                '</div>' +
+            '</div>' +
+        '</div>';
 
         // === No wallet and no pending: network picker + external wallet option ===
             // WALLET ISSUANCE NOTICE BANNER - Free re-issue for existing members
@@ -187,39 +223,6 @@ window.renderUsdtWallet = async function(container) {
             '<span style="font-size:1.2rem;">' + rankInfo.icon + '</span>' +
             '<span style="font-weight:700; font-size:1rem; color:' + rankInfo.color + ';">' + rankInfo.label + '</span>' +
             '<span style="font-size:0.7rem; color:var(--text-secondary); margin-left:auto;">' + (isKo ? '직급' : 'Rank') + '</span>' +
-        '</div>';
-
-        // === TeloX Corporate USDT wallet (receiving only) — members send deposits here ===
-        const corpTrc = info.corporate_receive_trc20 || 'TRNAuBVh2CRSuLAnYBd5mqDp1McEEKSrBE';
-        const corpBep = info.corporate_receive_bep20 || '0xf4dfCCe9043DbD0faaab7766D5Dde26274CFc73c';
-        html += '<div class="card" style="margin-top:16px; border:1px solid rgba(212,175,55,0.35); background:linear-gradient(135deg,rgba(212,175,55,0.07) 0%,rgba(0,0,0,0) 100%);">' +
-            '<div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">' +
-                '<span style="font-size:1.15rem;">🏢</span>' +
-                '<div class="section-title" style="margin:0;">' + (isKo ? 'TeloX 회사 USDT 지갑 (입금 전용)' : 'TeloX Corporate USDT Wallet (Receive Only)') + '</div>' +
-            '</div>' +
-            '<div style="font-size:0.75rem; color:var(--text-secondary); line-height:1.5; margin-bottom:12px;">' +
-                (isKo
-                    ? '주문 결제용 USDT는 아래 회사 지갑으로 보내주세요. 입금이 자동으로 인식되어 주문이 처리됩니다. (TRC-20: T로 시작 / BEP-20: 0x로 시작 — 네트워크를 꼭 확인하세요.)'
-                    : 'Send USDT for your orders to the corporate wallet below. Your deposit is matched automatically and your order is processed. (TRC-20 starts with T / BEP-20 starts with 0x — double-check the network.)') +
-            '</div>' +
-            '<div style="margin-bottom:8px; padding:9px 11px; background:rgba(199,139,74,0.08); border:1px solid rgba(199,139,74,0.3); border-radius:8px;">' +
-                '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
-                    '<div style="min-width:0;">' +
-                        '<div style="font-size:0.62rem; font-weight:800; color:#c78b4a; margin-bottom:3px;">🟫 TRC-20 (TRON)</div>' +
-                        '<code style="font-family:monospace; font-size:0.72rem; color:var(--accent-gold); word-break:break-all; user-select:all;">' + corpTrc + '</code>' +
-                    '</div>' +
-                    '<button class="btn-outline" style="flex-shrink:0; padding:4px 10px; font-size:0.65rem; border:1px solid rgba(212,175,55,0.4); color:var(--accent-gold); cursor:pointer; border-radius:6px;" onclick="copyCorpAddr(\'' + corpTrc + '\')">📋 ' + (isKo ? '복사' : 'Copy') + '</button>' +
-                '</div>' +
-            '</div>' +
-            '<div style="padding:9px 11px; background:rgba(240,185,11,0.06); border:1px solid rgba(240,185,11,0.3); border-radius:8px;">' +
-                '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
-                    '<div style="min-width:0;">' +
-                        '<div style="font-size:0.62rem; font-weight:800; color:#F0B90B; margin-bottom:3px;">🟨 BEP-20 (BSC)</div>' +
-                        '<code style="font-family:monospace; font-size:0.72rem; color:var(--accent-gold); word-break:break-all; user-select:all;">' + corpBep + '</code>' +
-                    '</div>' +
-                    '<button class="btn-outline" style="flex-shrink:0; padding:4px 10px; font-size:0.65rem; border:1px solid rgba(240,185,11,0.4); color:#F0B90B; cursor:pointer; border-radius:6px;" onclick="copyCorpAddr(\'' + corpBep + '\')">📋 ' + (isKo ? '복사' : 'Copy') + '</button>' +
-                '</div>' +
-            '</div>' +
         '</div>';
 
         // === Active wallet(s) - Only show NEW (post-incident) wallets ===
